@@ -22,7 +22,7 @@ Each phase ends with something a real person can use. Team assumption: 3–4 peo
 - [x] Bangla/Banglish amount normalizer (হাজার/লাখ/কোটি/সাড়ে/দেড়/আড়াই, Bangla digits)
 - [x] Rule parser for 9 transaction types (incl. transfers) + payment methods + baki
 - [x] Clarification loop (missing payment method / party / amount)
-- [x] LLM parser adapter (Claude tool-use) behind feature flag
+- [x] LLM parser adapter (Claude structured outputs) behind feature flag
 - [ ] Measure parser on gold set; target ≥95% correct type+amount+method on gold set before pilot
 - [ ] Server-side STT adapter for chosen vendor; store audio clip with draft
 
