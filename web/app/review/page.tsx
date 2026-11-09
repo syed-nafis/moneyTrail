@@ -1,0 +1,161 @@
+"use client";
+import { useCallback, useEffect, useState } from "react";
+import { useOrg } from "@/components/org";
+import { VoucherCard } from "@/components/voucher";
+import { api, Draft } from "@/lib/api";
+import { METHOD_LABEL, taka, TYPE_LABEL } from "@/lib/format";
+
+const TYPES = ["sale", "purchase", "expense", "receipt", "payment", "capital", "drawing", "other_income", "transfer"];
+
+export default function Review() {
+  const { org, refreshPending, toast } = useOrg();
+  const [items, setItems] = useState<Draft[] | null>(null);
+  const [sel, setSel] = useState<string | null>(null);
+  const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [err, setErr] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!org) return;
+    const list = await api.drafts(org.id);
+    setItems(list);
+    setSel((s) => (s && list.some((d) => d.id === s) ? s : list[0]?.id ?? null));
+  }, [org]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const current = items?.find((d) => d.id === sel) ?? null;
+
+  const onChange = (d: Draft) => {
+    if (d.status === "posted" || d.status === "rejected") {
+      const idx = items!.findIndex((x) => x.id === d.id);
+      const rest = items!.filter((x) => x.id !== d.id);
+      setItems(rest);
+      setSel(rest[Math.min(idx, rest.length - 1)]?.id ?? null);
+    } else {
+      setItems((xs) => xs!.map((x) => (x.id === d.id ? d : x)));
+    }
+  };
+
+  async function edit(patch: Record<string, unknown>) {
+    if (!org || !current) return;
+    setErr(null);
+    try { onChange(await api.edit(org.id, current.id, patch)); refreshPending(); }
+    catch (e) { setErr((e as Error).message); }
+  }
+
+  async function approveChecked() {
+    if (!org) return;
+    const r = await api.approveBatch(org.id, [...checked]);
+    toast(`${r.posted.length}টি পোস্ট হয়েছে${r.failed.length ? `, ${r.failed.length}টি বাকি` : ""}`);
+    setChecked(new Set());
+    await load();
+    refreshPending();
+  }
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!items?.length || (e.target as HTMLElement).closest("input, select, textarea")) return;
+      const i = items.findIndex((d) => d.id === sel);
+      if (e.key === "j" || e.key === "ArrowDown") { setSel(items[Math.min(i + 1, items.length - 1)].id); e.preventDefault(); }
+      if (e.key === "k" || e.key === "ArrowUp") { setSel(items[Math.max(i - 1, 0)].id); e.preventDefault(); }
+      if (e.key === "a" && current?.status === "ready_for_review" && org) {
+        api.approve(org.id, current.id).then(() => { onChange({ ...current, status: "posted" }); toast("খাতায় পোস্ট হয়েছে"); refreshPending(); })
+          .catch((er) => setErr(er.message));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (!items) return null;
+  const ready = items.filter((d) => d.status === "ready_for_review");
+
+  return (
+    <>
+      <header className="page-head">
+        <div>
+          <h1 className="large-title">যাচাই</h1>
+          <p className="subtitle">AI-এর তৈরি এন্ট্রি দেখে অনুমোদন দিন। পোস্ট হওয়ার পর এন্ট্রি বদলানো যায় না, শুধু রিভার্স করা যায়।</p>
+        </div>
+      </header>
+
+      {items.length === 0 ? (
+        <div className="group empty"><h3>সব যাচাই শেষ</h3>নতুন লেনদেন এলে এখানে দেখাবে।</div>
+      ) : (
+        <div className="review">
+          <div className="queue" role="listbox" aria-label="Pending vouchers">
+            <div className="queue-head">
+              <input type="checkbox" aria-label="Select all ready"
+                checked={ready.length > 0 && ready.every((d) => checked.has(d.id))}
+                onChange={(e) => setChecked(e.target.checked ? new Set(ready.map((d) => d.id)) : new Set())} />
+              <span className="small muted grow" style={{ flex: 1 }}>{items.length}টি অপেক্ষায়</span>
+              <button className="btn btn-primary" style={{ height: 30 }} disabled={checked.size === 0} onClick={approveChecked}>
+                {checked.size || ""} পোস্ট
+              </button>
+            </div>
+            {items.map((d) => (
+              <div key={d.id} className="queue-item" role="option" aria-selected={d.id === sel} onClick={() => setSel(d.id)}>
+                <input type="checkbox" aria-label="Select" disabled={d.status !== "ready_for_review"} checked={checked.has(d.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  onChange={(e) => { const n = new Set(checked); e.target.checked ? n.add(d.id) : n.delete(d.id); setChecked(n); }} />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                    <b>{TYPE_LABEL[d.parsed.transaction_type]}</b>
+                    <span className="num">{d.parsed.amount != null ? taka(d.parsed.amount) : "—"}</span>
+                  </div>
+                  <div className="queue-text">{d.source_text}</div>
+                  {d.status === "needs_clarification" && <div className="small" style={{ color: "var(--warn)" }}>তথ্য দরকার</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {current && (
+            <div>
+              <div className="group" style={{ marginBottom: 16 }}>
+                <div className="source-quote">“{current.source_text}”</div>
+                <div className="row small muted">
+                  <span className="grow">{current.source === "voice" ? "ভয়েস থেকে" : "লেখা থেকে"} · {current.parser === "rules" ? "নিয়ম-ভিত্তিক পার্সার" : "AI পার্সার"}</span>
+                  <span className="num">আস্থা {Math.round(Number(current.confidence ?? 0) * 100)}%</span>
+                </div>
+              </div>
+              <VoucherCard key={current.id + current.status + JSON.stringify(current.parsed.lines)} draft={current} onChange={onChange} showLines />
+              <p className="group-title">সংশোধন</p>
+              <div className="group">
+                <div className="edit-grid">
+                  <label>ধরন
+                    <select className="field" value={current.parsed.transaction_type} onChange={(e) => edit({ transaction_type: e.target.value })}>
+                      {current.parsed.transaction_type === "unknown" && <option value="unknown">—</option>}
+                      {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+                    </select>
+                  </label>
+                  <label>টাকা
+                    <input className="field num" type="number" min="0" step="0.01" defaultValue={current.parsed.amount ?? ""} key={"a" + current.id + current.parsed.amount}
+                      onBlur={(e) => e.target.value && Number(e.target.value) !== Number(current.parsed.amount) && edit({ amount: e.target.value })} />
+                  </label>
+                  <label>মাধ্যম
+                    <select className="field" value={current.parsed.payment_method ?? ""} onChange={(e) => edit({ payment_method: e.target.value || null })}>
+                      <option value="">—</option>
+                      {Object.entries(METHOD_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                    </select>
+                  </label>
+                  <label>পার্টি
+                    <input className="field" defaultValue={current.parsed.party ?? ""} key={"p" + current.id + current.parsed.party}
+                      onBlur={(e) => e.target.value !== (current.parsed.party ?? "") && edit({ party: e.target.value || null })} />
+                  </label>
+                  <label>তারিখ
+                    <input className="field" type="date" value={current.parsed.entry_date} onChange={(e) => edit({ entry_date: e.target.value })} />
+                  </label>
+                </div>
+                {err && <div className="note out">{err}</div>}
+              </div>
+              <p className="small muted" style={{ marginTop: 14 }}>
+                <span className="kbd">J</span> <span className="kbd">K</span> আগে/পরে · <span className="kbd">A</span> অনুমোদন
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
