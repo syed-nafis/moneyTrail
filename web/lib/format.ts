@@ -24,7 +24,7 @@ export const TYPE_LABEL: Record<string, string> = {
   capital: "মূলধন", drawing: "উত্তোলন", other_income: "অন্যান্য আয়", transfer: "স্থানান্তর",
   sales_return: "বিক্রয় ফেরত", purchase_return: "ক্রয় ফেরত", loan_received: "ঋণ গ্রহণ", loan_repayment: "ঋণ পরিশোধ",
   asset_purchase: "সম্পদ ক্রয়", vat_payment: "ভ্যাট জমা",
-  opening: "প্রারম্ভিক জের", stock_count: "মজুদ গণনা", depreciation: "অবচয়", closing: "বছর শেষের সমাপনী",
+  manual: "জার্নাল ভাউচার", opening: "প্রারম্ভিক জের", stock_count: "মজুদ গণনা", depreciation: "অবচয়", closing: "বছর শেষের সমাপনী",
   closing_reversal: "সমাপনী বাতিল", reversal: "রিভার্সাল", unknown: "অজানা",
 };
 

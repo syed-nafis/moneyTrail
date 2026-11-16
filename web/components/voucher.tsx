@@ -1,9 +1,10 @@
 "use client";
 import { useState } from "react";
-import { api, Draft } from "@/lib/api";
+import { api, ApiError, Draft, Flag } from "@/lib/api";
 import { track } from "@/lib/log";
 import { dateLabel, EXTRA_LABEL, INCOMING, METHOD_LABEL, money, ROLE_LABEL, taka, TYPE_LABEL } from "@/lib/format";
 import { useOrg } from "./org";
+import { ReportProblem } from "./report";
 
 const STATUS: Record<Draft["status"], [string, string]> = {
   posted: ["posted", "খাতায় উঠেছে"],
@@ -20,7 +21,12 @@ export function VoucherCard({
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
+  const [late, setLate] = useState<Flag[]>([]);      // flags the server raised at approval time
   const p = draft.parsed;
+  const flags = [...(p.flags ?? []), ...late.filter((f) => !(p.flags ?? []).some((x) => x.code === f.code))];
+  const blocking = flags.filter((f) => f.level === "block");
+  const allConfirmed = blocking.every((f) => confirmed.has(f.code));
   const q = draft.status === "needs_clarification" ? p.questions[0] : undefined;
   const direction = p.transaction_type === "transfer" ? "" : INCOMING.has(p.transaction_type) ? "in" : "out";
   const open = draft.status === "ready_for_review" || draft.status === "needs_clarification";
@@ -37,7 +43,8 @@ export function VoucherCard({
       refreshPending();
     } catch (e) {
       track(`draft.${action}_error`, { draft_id: draft.id, message: (e as Error).message });
-      setErr((e as Error).message);
+      if (e instanceof ApiError && e.flags.length) setLate(e.flags);   // the books changed: ask for a fresh yes
+      else setErr((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -47,9 +54,9 @@ export function VoucherCard({
     q && run("answer", () => api.answer(org!.id, draft.id, q.field, value), undefined, { field: q.field, value });
   const approve = () =>
     run("approve", async () => {
-      await api.approve(org!.id, draft.id);
+      await api.approve(org!.id, draft.id, blocking.filter((f) => confirmed.has(f.code)).map((f) => f.code));
       return { ...draft, status: "posted" };
-    }, "খাতায় পোস্ট হয়েছে");
+    }, "খাতায় পোস্ট হয়েছে", { confirmed: [...confirmed].join(",") });
   const reject = () => run("reject", () => api.reject(org!.id, draft.id), "বাতিল করা হয়েছে");
 
   return (
@@ -65,6 +72,10 @@ export function VoucherCard({
         <div className="facts">
           {p.transaction_type === "transfer" && p.payment_method && p.transfer_to ? (
             <span className="fact">{METHOD_LABEL[p.payment_method]} থেকে <b>{METHOD_LABEL[p.transfer_to]}</b></span>
+          ) : p.payments?.length ? (
+            p.payments.map((x) => (
+              <span key={x.method} className="fact">{METHOD_LABEL[x.method]} <b className="num">{taka(x.amount)}</b></span>
+            ))
           ) : p.payment_method ? (
             <span className="fact">মাধ্যম <b>{METHOD_LABEL[p.payment_method]}</b></span>
           ) : null}
@@ -96,7 +107,17 @@ export function VoucherCard({
         </div>
       )}
 
+      {(p.corrections ?? []).map((c) => <div key={c} className="note">বলার সময় সংশোধন: {c}</div>)}
       {p.notes.map((n) => <div key={n} className="note">{n}</div>)}
+      {open && flags.map((f) => (
+        <label key={f.code} className={`flag ${f.level}`}>
+          {f.level === "block" && draft.status === "ready_for_review" && (
+            <input type="checkbox" checked={confirmed.has(f.code)} disabled={busy}
+              onChange={(e) => { const n = new Set(confirmed); e.target.checked ? n.add(f.code) : n.delete(f.code); setConfirmed(n); }} />
+          )}
+          <span>{f.message}{f.level === "block" && draft.status === "ready_for_review" && <b> হ্যাঁ, ঠিক আছে — পোস্ট করুন।</b>}</span>
+        </label>
+      ))}
       {err && <div className="note out">{err}</div>}
 
       {linesOpen && p.lines.length > 0 && (
@@ -120,10 +141,14 @@ export function VoucherCard({
             {linesOpen ? "এন্ট্রি লুকান" : "ডেবিট/ক্রেডিট দেখুন"}
           </button>
         )}
+        <ReportProblem draftId={draft.id} />
         <span className="spacer" />
         {open && <button className="btn btn-danger" disabled={busy} onClick={reject}>বাতিল</button>}
         {draft.status === "ready_for_review" && (
-          <button className="btn btn-primary" disabled={busy} onClick={approve}>অনুমোদন ও পোস্ট</button>
+          <button className="btn btn-primary" disabled={busy || !allConfirmed} onClick={approve}
+            title={allConfirmed ? undefined : "উপরের সতর্কতাগুলো নিশ্চিত করুন"}>
+            {blocking.length ? "নিশ্চিত করে পোস্ট" : "অনুমোদন ও পোস্ট"}
+          </button>
         )}
       </div>
     </article>

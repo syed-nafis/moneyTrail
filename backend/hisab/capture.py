@@ -307,6 +307,9 @@ def capture_voice(conn, org_id, audio: bytes, mime: str, *, browser_transcript: 
     source = new_source(conn, org_id, "voice", file=file, user_id=user_id)
     text = transcribe(conn, org_id, source, audio, browser_transcript)
     if not text:
+        if ai.stt() is None:    # a failed provider call is already logged by transcribe()
+            issues.record(conn, org_id, "system_error", "stt", "voice clip captured but no speech-to-text provider is "
+                          "configured and the browser sent no transcript", source_id=source["id"])
         raise CaptureError("কথা বোঝা যায়নি — আবার বলুন বা লিখে দিন (ভয়েস ক্লিপ সংরক্ষিত আছে)")
     return {"source": source, "drafts": process_source(conn, org_id, source, text, user_id=user_id, today=today,
                                                        use_llm=use_llm)}

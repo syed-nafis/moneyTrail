@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Evidence } from "@/components/evidence";
 import { useOrg } from "@/components/org";
+import { ReportProblem } from "@/components/report";
 import { api, Check, Checks as ChecksResult, JournalEntry, Period } from "@/lib/api";
 import { track } from "@/lib/log";
 import { dateLabel, money, taka, TYPE_LABEL } from "@/lib/format";
@@ -45,6 +47,7 @@ export default function Books() {
 function Journal() {
   const { org, toast } = useOrg();
   const [rows, setRows] = useState<JournalEntry[] | null>(null);
+  const [shown, setShown] = useState<string | null>(null);     // entry whose evidence is open
   const load = () => org && api.journal(org.id).then(setRows);
   useEffect(() => { load(); }, [org]);
   if (!rows) return null;
@@ -68,6 +71,11 @@ function Journal() {
               <td colSpan={2}>
                 <b>#{e.number}</b> {TYPE_LABEL[e.transaction_type] ?? e.transaction_type}
                 <span className="muted"> {e.memo}</span>
+                {e.posted_by_name && <span className="muted small"> · {e.posted_by_name}</span>}
+                <button className="btn btn-plain" style={{ height: 24, fontSize: 13 }} aria-expanded={shown === e.id}
+                  onClick={() => setShown(shown === e.id ? null : e.id)}>
+                  {!e.has_file ? "সমস্যা?" : e.source_kind === "image" ? "ছবি" : "ভয়েস"}
+                </button>
               </td>
               <td className="r">
                 {e.reverses_id ? <span className="muted small">reversal</span>
@@ -75,6 +83,12 @@ function Journal() {
                   : <button className="btn btn-plain" style={{ height: 24, fontSize: 13 }} onClick={() => reverse(e)}>Reverse</button>}
               </td>
             </tr>,
+            shown === e.id ? (
+              <tr key={e.id + "ev"}><td /><td colSpan={3}>
+                {e.has_file && e.source_id && <Evidence sourceId={e.source_id} kind={e.source_kind ?? "voice"} />}
+                <div style={{ marginTop: 8 }}><ReportProblem entryId={e.id} /></div>
+              </td></tr>
+            ) : null,
             ...e.lines.map((l, i) => (
               <tr key={e.id + i}>
                 <td />

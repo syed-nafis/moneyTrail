@@ -1,0 +1,21 @@
+[project]
+name = "hisab"
+version = "0.1.0"
+description = "Hisab AI backend: double-entry ledger, capture pipeline and AI adapters"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.162,<1",
+    "uvicorn[standard]>=0.54,<1",
+    "psycopg[binary]>=3.3,<4",
+    "pydantic>=2.14,<3",
+    "httpx>=0.28,<1",
+    "python-multipart>=0.0.33",
+    "tzdata",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=2.7,<3"]
+dev = ["pytest>=9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

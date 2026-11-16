@@ -157,8 +157,11 @@ def account_ledger(conn, org_id, account_id, start: date | None = None, end: dat
 
 def journal(conn, org_id, start: date | None = None, end: date | None = None, limit: int = 200) -> list[dict]:
     entries = conn.execute(
-        """SELECT e.*, d.source AS draft_source, d.source_text, (r.id IS NOT NULL) AS is_reversed
+        """SELECT e.*, d.source AS draft_source, d.source_text, (r.id IS NOT NULL) AS is_reversed,
+                  d.source_id, s.kind AS source_kind, (s.file_path IS NOT NULL) AS has_file, u.name AS posted_by_name
              FROM journal_entries e LEFT JOIN drafts d ON d.id = e.source_draft_id
+             LEFT JOIN sources s ON s.id = d.source_id
+             LEFT JOIN users u ON u.id = e.posted_by
              LEFT JOIN journal_entries r ON r.reverses_id = e.id
             WHERE e.organization_id = %s AND (%s::date IS NULL OR e.entry_date >= %s) AND (%s::date IS NULL OR e.entry_date <= %s)
             ORDER BY e.entry_date DESC, e.number DESC LIMIT %s""",

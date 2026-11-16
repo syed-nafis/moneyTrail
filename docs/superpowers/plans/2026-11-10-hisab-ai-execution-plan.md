@@ -34,6 +34,23 @@ Each phase ends with something a real person can use. Team assumption: 3–4 peo
 - [ ] Measure parser on gold set; target ≥95% correct type+amount+method on gold set before pilot
 - [ ] Server-side STT adapter for chosen vendor; store audio clip with draft
 
+## MVP build, 2026-11-16 (audit follow-up)
+- [x] Evidence: voice clips, photos and typed text stored as immutable sources; first AI proposal frozen
+- [x] One capture yields one draft per transaction, any number
+- [x] Split payments (part cash, part credit, several wallets)
+- [x] Blocking flags that need an explicit yes; batch approve never posts a flagged draft
+- [x] `LLMClient` / `SpeechToText` interfaces; Anthropic, Gemini, Soniox adapters; cost log (`llm_calls`)
+- [x] Server-side voice capture with stored audio; receipt photo capture through a vision model
+- [x] Issue log: typed or spoken user reports, automatic system errors, diagnostic snapshot
+- [x] Eval harness and 18-case gold set (`python -m hisab.eval`)
+- [x] Ledger guards: entry without lines, cross-organization lines, reversal date, far-future dates; Dhaka business date; actor on every posting
+- [x] Manual journal voucher API
+- [ ] Run Gemini and Soniox adapters against live keys; run the eval on both LLM providers
+- [ ] Speech-to-text bake-off on 20 real shop clips, scored on amount, party and method
+- [ ] Accountant reviews the gold set
+- [ ] Screens for manual vouchers and split-payment editing
+- [ ] Test recording on real phones (iOS Safari, Android Chrome)
+
 ## Phase 3 — Experience (weeks 3–5)
 - [x] Next.js app shell, Apple-like design system, light/dark
 - [x] Capture screen with voice (Web Speech API) and text

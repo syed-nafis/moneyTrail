@@ -295,3 +295,25 @@ a { color: inherit; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
+
+/* Flags, evidence, problem reports */
+.flag { display: flex; gap: 10px; align-items: flex-start; padding: 10px 20px; font-size: 13.5px; line-height: 1.45; border-top: 1px solid var(--line); cursor: default; }
+.flag.block { background: var(--warn-soft); }
+.flag.warn { color: var(--ink-2); }
+.flag input { margin-top: 3px; accent-color: var(--accent); flex: none; }
+.evidence-audio { width: 100%; height: 36px; margin-top: 8px; }
+.evidence-image { display: block; margin-top: 8px; }
+.evidence-image img { max-width: 100%; border-radius: 12px; display: block; }
+.said .evidence-audio { min-width: 240px; }
+.report { display: flex; gap: 8px; align-items: center; flex: 1 1 100%; flex-wrap: wrap; }
+.report .field { flex: 1; min-width: 180px; }
+.report-open { font-size: 13px; color: var(--ink-2); }
+.report-mic { width: 38px; padding: 0; justify-content: center; background: var(--surface-2); }
+.report-mic.listening { background: var(--out); color: #fff; }
+.capture-tools { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
+.issue { padding: 16px 20px; }
+.issue + .issue { border-top: 1px solid var(--line); }
+.issue pre { background: var(--surface-2); border-radius: 10px; padding: 12px; font-size: 12px; overflow-x: auto; max-height: 360px; white-space: pre-wrap; word-break: break-word; }
+.issue-kind { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--surface-2); }
+.issue-kind.user_report { background: var(--warn-soft); }
+.voucher-actions { flex-wrap: wrap; row-gap: 8px; }

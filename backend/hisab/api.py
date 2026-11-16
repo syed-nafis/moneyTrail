@@ -65,6 +65,8 @@ def _ledger_error(request: Request, e: LedgerError):
     event("request.rejected", logging.WARNING, method=request.method, path=request.url.path, reason=str(e))
     if isinstance(e, NeedsAction):      # a person has to do something first; not a fault
         return JSONResponse({"detail": str(e), "flags": getattr(e, "flags", [])}, status_code=409)
+    if isinstance(e, capture.CaptureError):     # the capture pipeline logs its own failures, with the source attached
+        return JSONResponse({"detail": str(e)}, status_code=422)
     # A refused request is logged as an issue so the cause can be checked later.
     params = request.scope.get("path_params", {})
     issues.record_safely(params.get("org"), "capture" if "capture" in request.url.path else "post",

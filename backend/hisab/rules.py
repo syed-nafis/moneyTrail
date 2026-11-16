@@ -203,7 +203,7 @@ def parse(text: str, today: date, known_parties: list[str] = ()) -> ParsedDraft:
     elif _has(t, ASSETS) and (_has(t, PURCHASE) or pays) and not _has(t, _kw("মেরামত", "সারাই", "repair")):
         typ = "asset_purchase"
     elif _has(t, WITHDRAW) and method in ("bank", "bkash", "nagad", "rocket", None):
-        typ, source, dest = "transfer", method or "bank", "cash"
+        typ, source, dest = "transfer", method, "cash"      # source not said: ask, never assume the bank
     elif _has(t, DEPOSIT) and method in ("bank", "bkash", "nagad", "rocket"):
         typ, source, dest = "transfer", "cash", method
     else:
