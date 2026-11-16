@@ -52,11 +52,26 @@ class ProposedLine(BaseModel):
     party: str | None = None
 
 
+class Payment(BaseModel):
+    """One part of how a transaction was settled: ৳5,000 cash, ৳3,000 on credit (বাকি)."""
+    method: Method
+    amount: Decimal
+
+
+class Flag(BaseModel):
+    """Something a person must look at before posting. A `block` flag needs an explicit yes."""
+    code: str
+    level: Literal["block", "warn"]
+    message: str
+    detail: dict = Field(default_factory=dict)
+
+
 class ParsedDraft(BaseModel):
     transaction_type: TxType = "unknown"
     amount: Decimal | None = None              # money that moved; for a receipt/payment, the cash part
     entry_date: date
     payment_method: Method | None = None
+    payments: list[Payment] = Field(default_factory=list)   # two or more parts; replaces payment_method
     transfer_to: Method | None = None        # for transfers: payment_method is the source
     party: str | None = None
     expense_category: str | None = None
@@ -67,6 +82,8 @@ class ParsedDraft(BaseModel):
     description: str = ""
     confidence: float = 0.0
     notes: list[str] = Field(default_factory=list)
+    corrections: list[str] = Field(default_factory=list)   # what the speaker corrected mid-note
+    flags: list[Flag] = Field(default_factory=list)        # set by capture (needs the database)
     # derived
     missing: list[str] = Field(default_factory=list)
     questions: list[Question] = Field(default_factory=list)
@@ -74,9 +91,20 @@ class ParsedDraft(BaseModel):
     summary: str = ""
 
 
+def sides(d: ParsedDraft) -> list[tuple[str, Decimal]]:
+    """How the transaction was settled: [(method, amount)]. One part unless `payments` is set."""
+    if d.payments:
+        return [(p.method, p.amount) for p in d.payments]
+    return [(d.payment_method, d.amount)]
+
+
+def on_credit(d: ParsedDraft) -> bool:
+    return any(m == "credit" for m, _ in sides(d))
+
+
 def needs_party(d: ParsedDraft) -> bool:
     return d.transaction_type in ("receipt", "payment") or \
-        (d.payment_method == "credit" and d.transaction_type in CREDIT_OK)
+        (on_credit(d) and d.transaction_type in CREDIT_OK)
 
 
 def method_question(d: ParsedDraft) -> Question:
@@ -105,6 +133,19 @@ def complete(d: ParsedDraft) -> ParsedDraft:
         d.transfer_to = None
     if d.payment_method == "credit" and t not in CREDIT_OK and t != "unknown":
         d.payment_method = None
+    # Split payments: merge repeated methods, drop empty parts; a single part is a plain payment method.
+    merged: dict[str, Decimal] = {}
+    for p in d.payments:
+        if p.amount and p.amount > 0:
+            merged[p.method] = merged.get(p.method, Decimal(0)) + p.amount
+    d.payments = [Payment(method=m, amount=v) for m, v in merged.items()]
+    if t == "transfer":
+        d.payments = []
+    if len(d.payments) == 1:
+        d.payment_method = d.payment_method or d.payments[0].method
+        d.payments = []
+    if d.payments:
+        d.payment_method = None
     # A transfer moves money between two different money accounts; never to "credit" or to itself.
     if t == "transfer" and (d.transfer_to == "credit" or d.transfer_to == d.payment_method):
         d.transfer_to = None
@@ -115,7 +156,7 @@ def complete(d: ParsedDraft) -> ParsedDraft:
         v = getattr(d, name)
         if v is not None and (v <= 0 or (t != "unknown" and t not in types)):
             setattr(d, name, None)
-    if d.fee is not None and (d.fee <= 0 or d.payment_method == "credit"):
+    if d.fee is not None and (d.fee <= 0 or all(m == "credit" for m, _ in sides(d))):
         d.fee = None
     for name in ("vat", "interest"):
         v = getattr(d, name)
@@ -134,9 +175,18 @@ def complete(d: ParsedDraft) -> ParsedDraft:
     if d.amount is None or d.amount <= 0 or _bad_cents(d.amount):
         missing.append("amount")
         qs.append(Question(field="amount", text="কত টাকা?"))
-    if t != "unknown" and d.payment_method is None:
+    if t != "unknown" and d.payment_method is None and not d.payments:
         missing.append("payment_method")
         qs.append(method_question(d))
+    if d.payments and "amount" not in missing:
+        parts = sum((p.amount for p in d.payments), Decimal(0))
+        bad_credit = t != "unknown" and t not in CREDIT_OK and on_credit(d)
+        if parts != d.amount or bad_credit or any(_bad_cents(p.amount) for p in d.payments):
+            missing.append("payments")
+            said = ", ".join(f"{METHOD_LABELS[p.method]} {bn_money(p.amount)}" for p in d.payments)
+            why = "এই লেনদেনে বাকি হয় না।" if bad_credit else f"ভাগগুলোর যোগফল ({bn_money(parts)}) মোট টাকার ({bn_money(d.amount)}) সমান নয়।"
+            qs.append(Question(field="payment_method", text=f"{why} ({said}) টাকাটা কীভাবে লেনদেন হয়েছে?",
+                               options=method_question(d).options))
     if t == "transfer" and d.transfer_to is None:
         missing.append("transfer_to")
         qs.append(Question(field="transfer_to", text="টাকাটা কোথায় গেছে?",
@@ -165,46 +215,52 @@ def template_lines(d: ParsedDraft) -> list[ProposedLine]:
     def cr(role, amt=None, p=None):
         return ProposedLine(role=role, credit=a if amt is None else amt, party=p)
 
-    def paid_from(p_role, p_party=None):   # credit the money account, or the party's payable when on credit
-        return cr(money) if money else cr(p_role, p=p_party)
+    parts = sides(d)
+    first_money = next((m for m, _ in parts if m != "credit"), None)
+
+    def money_in(credit_role=None):    # debit each money account; the part on credit goes to the party's account
+        return [dr(m, amt) if m != "credit" else dr(credit_role, amt, party) for m, amt in parts]
+
+    def money_out(credit_role=None):   # credit each money account; the part on credit goes to the party's account
+        return [cr(m, amt) if m != "credit" else cr(credit_role, amt, party) for m, amt in parts]
 
     disc, vat, interest = d.discount or zero, d.vat or zero, d.interest or zero
     if t == "sale":
-        lines = [dr(money) if money else dr("ar", p=party), cr("sales", a - vat)]
+        lines = money_in("ar") + [cr("sales", a - vat)]
         if vat:
             lines.append(cr("vat_payable", vat))
     elif t == "purchase":
-        lines = [dr("purchases"), paid_from("ap", party)]
+        lines = [dr("purchases")] + money_out("ap")
     elif t == "expense":
-        lines = [dr(f"expense:{d.expense_category}"), paid_from("ap", party)]
+        lines = [dr(f"expense:{d.expense_category}")] + money_out("ap")
     elif t == "receipt":
-        lines = [dr(money)] + ([dr("discount_allowed", disc)] if disc else []) + [cr("ar", a + disc, party)]
+        lines = money_in() + ([dr("discount_allowed", disc)] if disc else []) + [cr("ar", a + disc, party)]
     elif t == "payment":
-        lines = [dr("ap", a + disc, party), cr(money)] + ([cr("discount_received", disc)] if disc else [])
+        lines = [dr("ap", a + disc, party)] + money_out() + ([cr("discount_received", disc)] if disc else [])
     elif t == "capital":
-        lines = [dr(money), cr("capital")]
+        lines = money_in() + [cr("capital")]
     elif t == "drawing":
-        lines = [dr("drawings"), cr(money)]
+        lines = [dr("drawings")] + money_out()
     elif t == "other_income":
-        lines = [dr(money), cr("other_income")]
+        lines = money_in() + [cr("other_income")]
     elif t == "transfer":
         lines = [dr(d.transfer_to), cr(money)]
     elif t == "sales_return":       # goods come back from a customer: refund, or reduce what they owe
-        lines = [dr("sales_returns"), cr(money) if money else cr("ar", p=party)]
+        lines = [dr("sales_returns")] + money_out("ar")
     elif t == "purchase_return":    # goods go back to a supplier: refund, or reduce what we owe
-        lines = [dr(money) if money else dr("ap", p=party), cr("purchase_returns")]
+        lines = money_in("ap") + [cr("purchase_returns")]
     elif t == "loan_received":
-        lines = [dr(money), cr("loan", p=party)]
+        lines = money_in() + [cr("loan", p=party)]
     elif t == "loan_repayment":
-        lines = [dr("loan", a - interest, party)] + ([dr("expense:interest", interest)] if interest else []) + [cr(money)]
+        lines = [dr("loan", a - interest, party)] + ([dr("expense:interest", interest)] if interest else []) + money_out()
     elif t == "asset_purchase":
-        lines = [dr("fixed_assets"), paid_from("ap", party)]
+        lines = [dr("fixed_assets")] + money_out("ap")
     elif t == "vat_payment":
-        lines = [dr("vat_payable"), cr(money)]
+        lines = [dr("vat_payable")] + money_out()
     else:
         return []
-    if d.fee and money:
-        lines += [dr("expense:charges", d.fee), cr(money, d.fee)]
+    if d.fee and first_money:
+        lines += [dr("expense:charges", d.fee), cr(first_money, d.fee)]
     return lines
 
 
@@ -231,6 +287,8 @@ def summarize(d: ParsedDraft) -> str:
         parts.append(d.party)
     if d.transaction_type == "transfer" and d.payment_method and d.transfer_to:
         parts.append(f"{METHOD_LABELS[d.payment_method]} → {METHOD_LABELS[d.transfer_to]}")
+    elif d.payments:
+        parts.append(" + ".join(f"{METHOD_LABELS[p.method]} {bn_money(p.amount)}" for p in d.payments))
     elif d.payment_method:
         parts.append(METHOD_LABELS[d.payment_method])
     for name, label in EXTRA_LABELS.items():

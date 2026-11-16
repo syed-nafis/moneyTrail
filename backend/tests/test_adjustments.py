@@ -141,7 +141,7 @@ def _tx_extra(conn, o, **patch):
     d = capture.capture(conn, o, "test", today=T, use_llm=False)
     d = capture.edit(conn, o, d["id"], patch)
     assert d["status"] == "ready_for_review", d["parsed"]["missing"]
-    return capture.approve(conn, o, d["id"])
+    return capture.approve(conn, o, d["id"], acknowledge="all")    # the test is the person confirming any flag
 
 
 def test_loan_with_interest_and_fixed_asset_with_depreciation(conn, org):

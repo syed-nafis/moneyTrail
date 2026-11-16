@@ -8,13 +8,21 @@ import logging
 
 import psycopg
 
+from . import clock
 from .log import event
 
 CENT = Decimal("0.01")
+# Entries may be dated ahead (post-dated cheques), but not absurdly: a mistyped year must not open decades of periods.
+MAX_DAYS_AHEAD = 366
 
 
 class LedgerError(ValueError):
     pass
+
+
+class NeedsAction(LedgerError):
+    """The request is fine but a person must do something first (answer a question, confirm a flag).
+    Not a fault, so it is not logged as an issue."""
 
 
 @dataclass
@@ -92,6 +100,8 @@ def ensure_period(conn, org_id, d: date) -> dict | None:
     last = conn.execute("SELECT max(ends_on) AS e FROM fiscal_periods WHERE organization_id = %s", (org_id,)).fetchone()["e"]
     if last is None or d < last:
         return None
+    if d > max(clock.today(), last) + timedelta(days=MAX_DAYS_AHEAD):
+        raise LedgerError(f"{d} is too far in the future")
     while last < d:
         start = last + timedelta(days=1)
         last = date(start.year + 1, start.month, 1) - timedelta(days=1)
@@ -174,10 +184,15 @@ def reverse(conn: psycopg.Connection, org_id, entry_id, on: date, user_id=None, 
     taken = conn.execute("SELECT 1 FROM journal_entries WHERE reverses_id = %s", (entry_id,)).fetchone()
     if taken:
         raise LedgerError("entry is already reversed")
+    if on < orig["entry_date"]:
+        raise LedgerError(f"a reversal cannot be dated before the entry it reverses ({orig['entry_date']})")
     lines = [Line(account_id=l["account_id"], party_id=l["party_id"], debit=l["credit"], credit=l["debit"], memo=l["memo"])
              for l in orig["lines"]]
-    rev = post(conn, org_id, Entry(on, transaction_type, lines, memo or f"Reversal of #{orig['number']}",
-                                   reverses_id=entry_id), posted_by=user_id)
+    try:
+        rev = post(conn, org_id, Entry(on, transaction_type, lines, memo or f"Reversal of #{orig['number']}",
+                                       reverses_id=entry_id), posted_by=user_id)
+    except psycopg.errors.UniqueViolation:      # two people reversed the same entry at once
+        raise LedgerError("entry is already reversed") from None
     event("ledger.reversed", org_id=org_id, entry_id=entry_id, number=orig["number"], reversal_id=rev["id"],
           reversal_number=rev["number"], on=on, user_id=user_id)
     return rev

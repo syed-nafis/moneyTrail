@@ -39,9 +39,11 @@ def test_clarify_then_post_supplier_payment(conn, org):
 
 
 def test_duplicate_is_flagged(conn, org):
-    cap(conn, org, "৫০০ টাকা বিক্রি ক্যাশে")
+    d1 = cap(conn, org, "৫০০ টাকা বিক্রি ক্যাশে")
+    assert d1["parsed"]["flags"] == []
     d2 = cap(conn, org, "৫০০ টাকা বিক্রি ক্যাশে")
-    assert any("ডুপ্লিকেট" in n for n in d2["parsed"]["notes"])
+    flag = next(f for f in d2["parsed"]["flags"] if f["code"] == "likely_duplicate")
+    assert flag["level"] == "block" and flag["detail"]["matches"][0]["draft_id"] == str(d1["id"])
 
 
 def test_books_tie_out(conn, org):

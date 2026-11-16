@@ -16,6 +16,7 @@ from decimal import Decimal
 import psycopg
 
 from . import reports
+from . import clock
 from .log import event
 
 ERROR, WARNING = "error", "warning"
@@ -273,7 +274,7 @@ def future_dated(conn, org_id, today: date) -> dict:
 
 
 def run_all(conn: psycopg.Connection, org_id, today: date | None = None) -> dict:
-    today = today or date.today()
+    today = today or clock.today()
     started = time.perf_counter()
     results = [
         entries_balanced(conn, org_id), lines_valid(conn, org_id), trial_balance_balanced(conn, org_id),

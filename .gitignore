@@ -7,3 +7,4 @@ web/.next/
 web/tsconfig.tsbuildinfo
 .playwright-mcp/
 logs/
+storage/

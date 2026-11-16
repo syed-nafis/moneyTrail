@@ -3,6 +3,7 @@ from datetime import date
 
 import psycopg
 
+from . import clock
 from .log import event
 
 # (code, name, name_bn, type, role, parent_code, is_group)
@@ -60,7 +61,7 @@ EXPENSE_CATEGORIES = [r[4].split(":", 1)[1] for r in TEMPLATE if r[4] and r[4].s
 def create_organization(conn: psycopg.Connection, name: str, owner_name: str = "Owner",
                         accountant_name: str | None = "Accountant", today: date | None = None) -> dict:
     """Create an org with the standard chart, an open fiscal year and starter users."""
-    today = today or date.today()
+    today = today or clock.today()
     with conn.transaction():
         org = conn.execute("INSERT INTO organizations (name) VALUES (%s) RETURNING *", (name,)).fetchone()
         ids: dict[str, str] = {}

@@ -19,6 +19,6 @@ def test_demo_and_reports(conn, monkeypatch):
         r = client.post(f"/api/orgs/{o}/drafts/approve-batch", json={"ids": [d["id"] for d in q]})
         assert len(r.json()["posted"]) == 2
         bad = client.post(f"/api/orgs/{o}/drafts/{pending['id']}/approve")
-        assert bad.status_code == 400
+        assert bad.status_code == 409    # already posted
         dash = client.get(f"/api/orgs/{o}/dashboard").json()
         assert dash["pending_review"] == 0 and dash["sales_month"] > 0

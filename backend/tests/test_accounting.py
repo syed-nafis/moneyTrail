@@ -32,7 +32,7 @@ def tx(conn, o, transaction_type, amount, method=None, party=None, category=None
              "party": party, "expense_category": category, "transfer_to": transfer_to, "entry_date": on.isoformat()}
     d = capture.edit(conn, o, d["id"], patch)
     assert d["status"] == "ready_for_review", d["parsed"]["missing"]
-    return capture.approve(conn, o, d["id"])
+    return capture.approve(conn, o, d["id"], acknowledge="all")    # the test is the person confirming any flag
 
 
 def bal(conn, o, as_of=None) -> dict:
@@ -222,12 +222,17 @@ def test_reversal_in_later_month_keeps_original_month_intact(conn, org):
     assert_clean(conn, o)
 
 
-def test_reversal_dated_before_original_is_refused_by_checks(conn, org):
+def test_reversal_dated_before_original_is_refused(conn, org):
     o = oid(org)
     je = tx(conn, o, "sale", 100, "cash", on=date(2026, 11, 5))
-    ledger.reverse(conn, o, je["id"], date(2026, 11, 1))
-    rev = next(r for r in checks.run_all(conn, o, T)["checks"] if r["code"] == "reversals_mirror")
-    assert not rev["ok"]
+    with pytest.raises(LedgerError, match="before the entry it reverses"):
+        ledger.reverse(conn, o, je["id"], date(2026, 11, 1))
+    # The database refuses it too, for anything that bypasses the engine.
+    with pytest.raises(psycopg.errors.RaiseException, match="before the entry it reverses"):
+        with conn.transaction():
+            conn.execute("INSERT INTO journal_entries (organization_id, entry_date, transaction_type, reverses_id) "
+                         "VALUES (%s, %s, 'reversal', %s)", (o, date(2026, 11, 1), je["id"]))
+    assert_clean(conn, o)
 
 
 def test_fiscal_year_boundary(conn, org):
