@@ -8,3 +8,4 @@ web/tsconfig.tsbuildinfo
 .playwright-mcp/
 logs/
 storage/
+*.egg-info/
