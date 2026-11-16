@@ -3,6 +3,10 @@ from datetime import date
 
 import pytest
 
+# Logs go to pytest's capture (caplog), never to logs/hisab.log.
+os.environ["HISAB_LOG_FILE"] = ""
+os.environ["HISAB_LOG_PROPAGATE"] = "1"
+
 from hisab import db
 from hisab.coa import create_organization
 
@@ -21,4 +25,4 @@ def conn():
 
 @pytest.fixture
 def org(conn):
-    return create_organization(conn, "Green Grocery", today=date(2026, 11, 10))
+    return create_organization(conn, "Test Shop", today=date(2026, 11, 10))

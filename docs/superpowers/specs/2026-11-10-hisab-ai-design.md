@@ -126,6 +126,12 @@ My calls (open to change):
 - LLM provider behind an adapter, default Anthropic Claude; rule parser handles common cases offline so the product works (and tests run) without an API key.
 - Plain SQL migrations with psycopg instead of an ORM: accounting invariants are clearer in SQL.
 - Supabase Auth/Storage deferred; MVP uses simple session auth and local file storage behind interfaces.
-- Pilot note: Green Grocery needs at least purchase-as-expense (periodic inventory) in MVP; perpetual inventory is Phase 2.
+- Inventory uses the periodic method: purchases post to Purchases; a stock count sets Inventory to the counted value and the difference goes to Stock Adjustment, so cost of goods sold = opening stock + purchases − purchase returns − closing stock. Until stock is counted, reports warn that every purchase is treated as sold. Perpetual (item-level) inventory is Phase 2.
+- Year-end close posts one closing entry on the last day of the year: income and expenses to Retained Earnings, drawings to Owner's Capital (sole-proprietor treatment; companies and partnerships need a different target, to confirm with the accounting expert). The year is then locked; reopening reverses the closing entry. The next fiscal year opens automatically on its first entry. P&L ignores closing entries, so a closed year's P&L still shows its profit.
+- Customer and supplier advances stay in the AR/AP control accounts (one ledger per party, as in Tally), but the balance sheet shows them as "Advances from Customers" (liability) and "Advances to Suppliers" (asset).
+- Opening balances are one entry per organization; owner's capital is the difference between what the business owns and owes.
+- Supported transaction types: sale, purchase, expense, receipt, payment, capital, drawing, other income, transfer, sales return, purchase return, loan received, loan repayment (with interest split), equipment purchase, VAT payment. Secondary amounts: discount on receipts and payments, VAT included in a sale, bank/MFS charge on any money movement.
+- Expenses bought on credit post to Accounts Payable with the party, like Tally's Sundry Creditors. A separate "expenses payable" account is left for the accounting expert to decide.
+- Depreciation is entered by the accountant as an amount (no automatic schedules yet).
 
 Left to builder: STT vendor (after bake-off), hosting, exact Tally XML mapping, Mushak form details (needs accounting/VAT expert).

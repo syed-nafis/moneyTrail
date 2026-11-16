@@ -1,3 +1,5 @@
+import { requestId, track } from "./log";
+
 export type Money = number | string;
 
 export type Question = { field: string; text: string; options: { value: string; label: string }[] };
@@ -10,6 +12,10 @@ export type Parsed = {
   transfer_to: string | null;
   party: string | null;
   expense_category: string | null;
+  discount: Money | null;
+  vat: Money | null;
+  interest: Money | null;
+  fee: Money | null;
   description: string;
   confidence: number;
   notes: string[];
@@ -42,14 +48,36 @@ export type BalanceRow = {
   debit: Money; credit: Money; balance: Money; debit_balance?: Money; credit_balance?: Money;
 };
 
+export type Check = {
+  code: string; title: string; severity: "error" | "warning"; ok: boolean; message: string;
+  items: Record<string, unknown>[];
+};
+export type Period = {
+  id: string; starts_on: string; ends_on: string; is_closed: boolean; closed_at: string | null;
+  net_profit: Money; stock_count_needed: boolean; pending_drafts: number;
+};
+export type Checks = { ok: boolean; errors: number; warnings: number; entries: number; checked_at: string; checks: Check[] };
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`/api${path}`, {
-    ...init,
-    headers: { "content-type": "application/json", ...(init?.headers || {}) },
-    cache: "no-store",
-  });
+  const rid = requestId();
+  const method = init?.method ?? "GET";
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...init,
+      headers: { "content-type": "application/json", "x-request-id": rid, ...(init?.headers || {}) },
+      cache: "no-store",
+    });
+  } catch (e) {
+    track("api.network_error", { method, path, request_id: rid, message: (e as Error).message });
+    throw e;
+  }
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.detail || `Request failed (${res.status})`);
+  if (!res.ok) {
+    const detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail ?? "");
+    track("api.error", { method, path, status: res.status, request_id: rid, detail });
+    throw new Error(detail || `Request failed (${res.status})`);
+  }
   return body as T;
 }
 
@@ -81,4 +109,15 @@ export const api = {
   accounts: (o: string) => call<any[]>(`/orgs/${o}/accounts`),
   ledger: (o: string, accountId: string) => call<any>(`/orgs/${o}/ledger/${accountId}`),
   parties: (o: string) => call<any[]>(`/orgs/${o}/parties`),
+  checks: (o: string) => call<Checks>(`/orgs/${o}/checks`),
+  openingBalances: (o: string, on: string, items: { role: string; amount: string; party?: string }[]) =>
+    call<JournalEntry>(`/orgs/${o}/opening-balances`, { method: "POST", body: JSON.stringify({ on, items }) }),
+  stock: (o: string) => call<{ book_value: Money; last_stock_count: string | null; stock_count_needed: boolean }>(`/orgs/${o}/stock`),
+  stockCount: (o: string, on: string, value: string) =>
+    call<{ entry: JournalEntry | null }>(`/orgs/${o}/stock-count`, { method: "POST", body: JSON.stringify({ on, value }) }),
+  depreciation: (o: string, on: string, amount: string) =>
+    call<JournalEntry>(`/orgs/${o}/depreciation`, { method: "POST", body: JSON.stringify({ on, amount }) }),
+  periods: (o: string) => call<Period[]>(`/orgs/${o}/periods`),
+  closeYear: (o: string, id: string) => call<{ profit: Money }>(`/orgs/${o}/periods/${id}/close`, { method: "POST" }),
+  reopenYear: (o: string, id: string) => call<{ reopened: boolean }>(`/orgs/${o}/periods/${id}/reopen`, { method: "POST" }),
 };

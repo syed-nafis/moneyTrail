@@ -5,6 +5,8 @@ from pathlib import Path
 import psycopg
 from psycopg.rows import dict_row
 
+from .log import event
+
 DEFAULT_URL = "postgresql://hisab@localhost:5433/hisab_dev"
 MIGRATIONS = Path(__file__).parent / "migrations"
 
@@ -35,4 +37,5 @@ def migrate(conn: psycopg.Connection) -> list[str]:
             conn.execute(path.read_text())
             conn.execute("INSERT INTO schema_migrations (name) VALUES (%s)", (path.name,))
         applied.append(path.name)
+        event("db.migrated", migration=path.name)
     return applied

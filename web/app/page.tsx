@@ -42,10 +42,12 @@ export default function Home() {
         <Link href="/parties" className="balance">
           <div className="muted">কাস্টমারের কাছে পাওনা</div>
           <div className="balance-amount num in">{taka(d.receivables)}</div>
+          {Number(d.customer_advances) > 0 && <div className="small muted">অগ্রিম পেয়েছেন {taka(d.customer_advances)}</div>}
         </Link>
         <Link href="/parties" className="balance">
           <div className="muted">সাপ্লায়ারকে দেনা</div>
           <div className="balance-amount num out">{taka(d.payables)}</div>
+          {Number(d.supplier_advances) > 0 && <div className="small muted">অগ্রিম দিয়েছেন {taka(d.supplier_advances)}</div>}
         </Link>
       </section>
 
@@ -57,6 +59,9 @@ export default function Home() {
         <div className="stat">
           <div className="muted small">মাসের লাভ</div>
           <div className={`stat-value num ${Number(d.profit_month) < 0 ? "out" : "in"}`}>{taka(d.profit_month)}</div>
+          {d.stock_count_needed && (
+            <Link href="/books?view=adjust" className="small stat-note">মজুদ গণনা বাকি — কেনা সব মাল বিক্রি ধরা হচ্ছে</Link>
+          )}
         </div>
       </section>
 

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { track } from "./log";
 
 /**
  * Browser speech recognition (bn-BD) for prototyping. Production swaps this for
@@ -14,10 +15,11 @@ export function useSpeech(onFinal: (text: string) => void) {
   const rec = useRef<any>(null);
   const audio = useRef<{ ctx: AudioContext; stream: MediaStream; raf: number } | null>(null);
   const finalRef = useRef("");
+  const startedAt = useRef(0);
 
   useEffect(() => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { setSupported(false); return; }
+    if (!SR) { setSupported(false); track("speech.unsupported"); return; }
     const r = new SR();
     r.lang = "bn-BD";
     r.interimResults = true;
@@ -36,12 +38,13 @@ export function useSpeech(onFinal: (text: string) => void) {
       setListening(false);
       stopMeter();
       const text = (finalRef.current + " ").trim();
+      track("speech.end", { chars: text.length, ms: Math.round(performance.now() - startedAt.current), empty: !text });
       if (text) onFinal(text);
       finalRef.current = "";
       setFinalText("");
       setInterim("");
     };
-    r.onerror = () => { setListening(false); stopMeter(); };
+    r.onerror = (e: any) => { track("speech.error", { error: e?.error, message: e?.message }); setListening(false); stopMeter(); };
     rec.current = r;
     return () => { try { r.abort(); } catch {} stopMeter(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,15 +75,18 @@ export function useSpeech(onFinal: (text: string) => void) {
         if (audio.current) audio.current.raf = requestAnimationFrame(tick);
       };
       audio.current = { ctx, stream, raf: requestAnimationFrame(tick) };
-    } catch {
+    } catch (e) {
       /* meter is decoration; recognition still works */
+      track("speech.meter_error", { message: (e as Error).message });
     }
   }
 
   const toggle = useCallback(() => {
     if (!rec.current) return;
-    if (listening) { rec.current.stop(); return; }
+    if (listening) { track("speech.stop"); rec.current.stop(); return; }
     finalRef.current = "";
+    startedAt.current = performance.now();
+    track("speech.start", { lang: "bn-BD" });
     rec.current.start();
     setListening(true);
     startMeter();

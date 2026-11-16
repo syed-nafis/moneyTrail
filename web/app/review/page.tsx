@@ -3,9 +3,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useOrg } from "@/components/org";
 import { VoucherCard } from "@/components/voucher";
 import { api, Draft } from "@/lib/api";
-import { METHOD_LABEL, taka, TYPE_LABEL } from "@/lib/format";
+import { track } from "@/lib/log";
+import { EXTRA_LABEL, EXTRAS_FOR, METHOD_LABEL, taka, TYPE_LABEL } from "@/lib/format";
 
-const TYPES = ["sale", "purchase", "expense", "receipt", "payment", "capital", "drawing", "other_income", "transfer"];
+const TYPES = ["sale", "purchase", "expense", "receipt", "payment", "capital", "drawing", "other_income", "transfer",
+  "sales_return", "purchase_return", "loan_received", "loan_repayment", "asset_purchase", "vat_payment"];
 
 export default function Review() {
   const { org, refreshPending, toast } = useOrg();
@@ -39,13 +41,15 @@ export default function Review() {
   async function edit(patch: Record<string, unknown>) {
     if (!org || !current) return;
     setErr(null);
+    track("review.edit", { draft_id: current.id, fields: Object.keys(patch).join(",") });
     try { onChange(await api.edit(org.id, current.id, patch)); refreshPending(); }
-    catch (e) { setErr((e as Error).message); }
+    catch (e) { track("review.edit_error", { draft_id: current.id, message: (e as Error).message }); setErr((e as Error).message); }
   }
 
   async function approveChecked() {
     if (!org) return;
     const r = await api.approveBatch(org.id, [...checked]);
+    track("review.batch_approve", { requested: checked.size, posted: r.posted.length, failed: r.failed.length });
     toast(`${r.posted.length}টি পোস্ট হয়েছে${r.failed.length ? `, ${r.failed.length}টি বাকি` : ""}`);
     setChecked(new Set());
     await load();
@@ -59,6 +63,7 @@ export default function Review() {
       if (e.key === "j" || e.key === "ArrowDown") { setSel(items[Math.min(i + 1, items.length - 1)].id); e.preventDefault(); }
       if (e.key === "k" || e.key === "ArrowUp") { setSel(items[Math.max(i - 1, 0)].id); e.preventDefault(); }
       if (e.key === "a" && current?.status === "ready_for_review" && org) {
+        track("draft.approve", { draft_id: current.id, type: current.parsed.transaction_type, via: "keyboard" });
         api.approve(org.id, current.id).then(() => { onChange({ ...current, status: "posted" }); toast("খাতায় পোস্ট হয়েছে"); refreshPending(); })
           .catch((er) => setErr(er.message));
       }
@@ -143,6 +148,15 @@ export default function Review() {
                     <input className="field" defaultValue={current.parsed.party ?? ""} key={"p" + current.id + current.parsed.party}
                       onBlur={(e) => e.target.value !== (current.parsed.party ?? "") && edit({ party: e.target.value || null })} />
                   </label>
+                  {(EXTRAS_FOR[current.parsed.transaction_type] ?? ["fee"]).map((k) => {
+                    const v = (current.parsed as any)[k];
+                    return (
+                      <label key={k}>{EXTRA_LABEL[k]}
+                        <input className="field num" type="number" min="0" step="0.01" defaultValue={v ?? ""} key={k + current.id + v}
+                          onBlur={(e) => e.target.value !== String(v ?? "") && Number(e.target.value) !== Number(v ?? "") && edit({ [k]: e.target.value || null })} />
+                      </label>
+                    );
+                  })}
                   <label>তারিখ
                     <input className="field" type="date" value={current.parsed.entry_date} onChange={(e) => edit({ entry_date: e.target.value })} />
                   </label>

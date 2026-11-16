@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import { api, Draft } from "@/lib/api";
-import { dateLabel, INCOMING, METHOD_LABEL, money, ROLE_LABEL, taka, TYPE_LABEL } from "@/lib/format";
+import { track } from "@/lib/log";
+import { dateLabel, EXTRA_LABEL, INCOMING, METHOD_LABEL, money, ROLE_LABEL, taka, TYPE_LABEL } from "@/lib/format";
 import { useOrg } from "./org";
 
 const STATUS: Record<Draft["status"], [string, string]> = {
@@ -24,16 +25,18 @@ export function VoucherCard({
   const direction = p.transaction_type === "transfer" ? "" : INCOMING.has(p.transaction_type) ? "in" : "out";
   const open = draft.status === "ready_for_review" || draft.status === "needs_clarification";
 
-  async function run(fn: () => Promise<Draft | void>, msg?: string) {
+  async function run(action: string, fn: () => Promise<Draft | void>, msg?: string, fields: Record<string, string> = {}) {
     if (!org) return;
     setBusy(true);
     setErr(null);
+    track(`draft.${action}`, { draft_id: draft.id, type: p.transaction_type, ...fields });
     try {
       const next = await fn();
       if (next) onChange(next);
       if (msg) toast(msg);
       refreshPending();
     } catch (e) {
+      track(`draft.${action}_error`, { draft_id: draft.id, message: (e as Error).message });
       setErr((e as Error).message);
     } finally {
       setBusy(false);
@@ -41,13 +44,13 @@ export function VoucherCard({
   }
 
   const answer = (value: string) =>
-    q && run(() => api.answer(org!.id, draft.id, q.field, value));
+    q && run("answer", () => api.answer(org!.id, draft.id, q.field, value), undefined, { field: q.field, value });
   const approve = () =>
-    run(async () => {
+    run("approve", async () => {
       await api.approve(org!.id, draft.id);
       return { ...draft, status: "posted" };
     }, "খাতায় পোস্ট হয়েছে");
-  const reject = () => run(() => api.reject(org!.id, draft.id), "বাতিল করা হয়েছে");
+  const reject = () => run("reject", () => api.reject(org!.id, draft.id), "বাতিল করা হয়েছে");
 
   return (
     <article className="voucher" aria-busy={busy}>
@@ -67,6 +70,9 @@ export function VoucherCard({
           ) : null}
           {p.party && <span className="fact">পার্টি <b>{p.party}</b></span>}
           {p.expense_category && <span className="fact">খাত <b>{ROLE_LABEL["expense:" + p.expense_category]}</b></span>}
+          {(["discount", "vat", "interest", "fee"] as const).map((k) => p[k] != null && Number(p[k]) > 0 && (
+            <span key={k} className="fact">{EXTRA_LABEL[k]} <b className="num">{taka(p[k]!)}</b></span>
+          ))}
           {!compact && draft.parser !== "rules" && <span className="fact muted">AI</span>}
         </div>
       </div>
@@ -83,7 +89,7 @@ export function VoucherCard({
           ) : (
             <form className="composer" style={{ marginTop: 0 }} onSubmit={(e) => { e.preventDefault(); if (text.trim()) answer(text); setText(""); }}>
               <input className="field" value={text} onChange={(e) => setText(e.target.value)}
-                placeholder={q.field === "amount" ? "যেমন: ১৫ হাজার" : "নাম লিখুন"} aria-label={q.text} autoFocus />
+                placeholder={q.field === "party" ? "নাম লিখুন" : "যেমন: ১৫ হাজার"} aria-label={q.text} autoFocus />
               <button className="btn btn-primary" disabled={busy || !text.trim()}>ঠিক আছে</button>
             </form>
           )}
@@ -110,7 +116,7 @@ export function VoucherCard({
 
       <div className="voucher-actions">
         {p.lines.length > 0 && (
-          <button className="btn btn-plain" onClick={() => setLinesOpen(!linesOpen)} aria-expanded={linesOpen}>
+          <button className="btn btn-plain" onClick={() => { track("draft.lines_toggle", { open: !linesOpen }); setLinesOpen(!linesOpen); }} aria-expanded={linesOpen}>
             {linesOpen ? "এন্ট্রি লুকান" : "ডেবিট/ক্রেডিট দেখুন"}
           </button>
         )}

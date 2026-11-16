@@ -92,11 +92,16 @@ def _digits(tok: str) -> Decimal | None:
     return Decimal(tok)
 
 
-def find_amounts(text: str) -> list[Amount]:
-    """Return every money-like amount in order of appearance."""
+def prep(text: str) -> str:
+    """The normalized text that Amount.start/end index into."""
     s = nfc(text).translate(BN_DIGITS).lower()
     # split glued forms: 25k, ২৫হাজার, 500tk
-    s = re.sub(r"(\d)([^\d\s.,])", r"\1 \2", s)
+    return re.sub(r"(\d)([^\d\s.,])", r"\1 \2", s)
+
+
+def find_amounts(text: str) -> list[Amount]:
+    """Return every money-like amount in order of appearance."""
+    s = prep(text)
     toks = [(m.group(), m.start(), m.end()) for m in TOKEN.finditer(s)]
     out: list[Amount] = []
     total = current = None

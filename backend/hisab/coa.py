@@ -3,6 +3,8 @@ from datetime import date
 
 import psycopg
 
+from .log import event
+
 # (code, name, name_bn, type, role, parent_code, is_group)
 TEMPLATE = [
     ("1000", "Assets", "সম্পদ", "asset", None, None, True),
@@ -14,6 +16,8 @@ TEMPLATE = [
     ("1330", "Rocket", "রকেট", "asset", "rocket", "1300", False),
     ("1400", "Accounts Receivable", "পাওনা (বাকি)", "asset", "ar", "1000", False),
     ("1500", "Inventory", "মজুদ পণ্য", "asset", "inventory", "1000", False),
+    ("1600", "Furniture & Equipment", "আসবাব ও যন্ত্রপাতি", "asset", "fixed_assets", "1000", False),
+    ("1690", "Accumulated Depreciation", "পুঞ্জীভূত অবচয়", "asset", "accum_depreciation", "1000", False),
     ("2000", "Liabilities", "দায়", "liability", None, None, True),
     ("2100", "Accounts Payable", "দেনা", "liability", "ap", "2000", False),
     ("2200", "Loan Payable", "ঋণ", "liability", "loan", "2000", False),
@@ -24,9 +28,13 @@ TEMPLATE = [
     ("3300", "Retained Earnings", "সংরক্ষিত মুনাফা", "equity", "retained", "3000", False),
     ("4000", "Income", "আয়", "income", None, None, True),
     ("4100", "Sales", "বিক্রি", "income", "sales", "4000", False),
+    ("4150", "Sales Returns", "বিক্রয় ফেরত", "income", "sales_returns", "4000", False),
     ("4200", "Service Revenue", "সেবা আয়", "income", "service_revenue", "4000", False),
     ("4900", "Other Income", "অন্যান্য আয়", "income", "other_income", "4000", False),
-    ("5000", "Purchases (COGS)", "ক্রয় / বিক্রিত পণ্যের খরচ", "expense", "purchases", None, False),
+    ("4950", "Discount Received", "প্রাপ্ত ছাড়", "income", "discount_received", "4000", False),
+    ("5000", "Purchases", "ক্রয়", "expense", "purchases", None, False),
+    ("5100", "Purchase Returns", "ক্রয় ফেরত", "expense", "purchase_returns", None, False),
+    ("5200", "Stock Adjustment", "মজুদ সমন্বয়", "expense", "stock_adjustment", None, False),
     ("6000", "Operating Expenses", "পরিচালন খরচ", "expense", None, None, True),
     ("6100", "Salary & Wages", "বেতন", "expense", "expense:salary", "6000", False),
     ("6200", "Rent", "ভাড়া", "expense", "expense:rent", "6000", False),
@@ -36,8 +44,15 @@ TEMPLATE = [
     ("6600", "Mobile & Internet", "মোবাইল ও ইন্টারনেট", "expense", "expense:telecom", "6000", False),
     ("6700", "Repairs & Maintenance", "মেরামত", "expense", "expense:repairs", "6000", False),
     ("6800", "Bank & MFS Charges", "ব্যাংক/বিকাশ চার্জ", "expense", "expense:charges", "6000", False),
+    ("6850", "Interest Expense", "সুদ খরচ", "expense", "expense:interest", "6000", False),
+    ("6860", "Discount Allowed", "প্রদত্ত ছাড়", "expense", "discount_allowed", "6000", False),
     ("6900", "Miscellaneous", "বিবিধ খরচ", "expense", "expense:misc", "6000", False),
+    ("6950", "Depreciation", "অবচয়", "expense", "depreciation", "6000", False),
 ]
+
+# Cost of goods sold under the periodic method: purchases, less returns, adjusted to the counted closing stock.
+COGS_ROLES = ("purchases", "purchase_returns", "stock_adjustment")
+REVENUE_ROLES = ("sales", "sales_returns", "service_revenue")
 
 EXPENSE_CATEGORIES = [r[4].split(":", 1)[1] for r in TEMPLATE if r[4] and r[4].startswith("expense:")]
 
@@ -69,4 +84,6 @@ def create_organization(conn: psycopg.Connection, name: str, owner_name: str = "
             u = conn.execute("INSERT INTO users (name) VALUES (%s) RETURNING *", (uname,)).fetchone()
             conn.execute("INSERT INTO memberships VALUES (%s, %s, %s)", (org["id"], u["id"], role))
             users[role] = u
+    event("org.created", org_id=org["id"], name=name, accounts=len(TEMPLATE), fiscal_year_start=date(start_year, 7, 1),
+          users=sorted(users))
     return {"organization": org, "users": users}

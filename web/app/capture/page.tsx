@@ -4,6 +4,7 @@ import { useOrg } from "@/components/org";
 import { MicIcon, StopIcon } from "@/components/icons";
 import { VoucherCard } from "@/components/voucher";
 import { api, Draft } from "@/lib/api";
+import { track } from "@/lib/log";
 import { useSpeech } from "@/lib/speech";
 
 const EXAMPLES = [
@@ -20,15 +21,22 @@ export default function Capture() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  async function send(t: string, source: "voice" | "text") {
+  async function send(t: string, source: "voice" | "text", example = false) {
     if (!org || !t.trim()) return;
     setBusy(true);
     setErr(null);
+    const started = performance.now();
+    track("capture.submit", { source, chars: t.trim().length, example });
     try {
       const d = await api.capture(org.id, t.trim(), source);
+      track("capture.result", {
+        draft_id: d.id, status: d.status, type: d.parsed.transaction_type, parser: d.parser,
+        missing: d.parsed.missing.join(",") || null, ms: Math.round(performance.now() - started),
+      });
       setItems((xs) => [d, ...xs]);
       refreshPending();
     } catch (e) {
+      track("capture.error", { source, message: (e as Error).message });
       setErr((e as Error).message);
     } finally {
       setBusy(false);
@@ -78,7 +86,7 @@ export default function Capture() {
             <div className="examples">
               <span className="muted small" style={{ textAlign: "left" }}>যেমন:</span>
               {EXAMPLES.map((x) => (
-                <button key={x} className="example" onClick={() => send(x, "text")} disabled={busy}>{x}</button>
+                <button key={x} className="example" onClick={() => send(x, "text", true)} disabled={busy}>{x}</button>
               ))}
             </div>
           )}

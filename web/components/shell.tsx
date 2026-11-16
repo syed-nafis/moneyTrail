@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { track } from "@/lib/log";
 import { useOrg } from "./org";
 import { BookIcon, HomeIcon, MicIcon, PeopleIcon, ReviewIcon } from "./icons";
 
@@ -15,6 +17,7 @@ const NAV = [
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { org, orgs, setOrg, pending, error } = useOrg();
+  useEffect(() => { track("page.view", { path }); }, [path]);
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
   return (
