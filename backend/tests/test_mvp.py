@@ -41,7 +41,7 @@ def extraction(*txs, transcript=None, ignored=()) -> dict:
 def fake_llm(monkeypatch):
     def install(*replies):
         llm = FakeLLM(*replies)
-        monkeypatch.setattr(ai, "llm", lambda name=None: llm)
+        monkeypatch.setattr(ai, "llm", lambda name=None, **kw: llm)
         return llm
     return install
 
@@ -49,7 +49,7 @@ def fake_llm(monkeypatch):
 @pytest.fixture
 def fake_stt(monkeypatch):
     def install(text, error=None):
-        monkeypatch.setattr(ai, "stt", lambda name=None: FakeSTT(text, error))
+        monkeypatch.setattr(ai, "stt", lambda name=None, **kw: FakeSTT(text, error))
     return install
 
 

@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { track } from "@/lib/log";
 import { useOrg } from "./org";
-import { BookIcon, BugIcon, HomeIcon, MicIcon, PeopleIcon, ReviewIcon } from "./icons";
+import { BookIcon, BugIcon, GearIcon, HomeIcon, MicIcon, PeopleIcon, ReviewIcon } from "./icons";
 
 const NAV = [
   { href: "/", label: "হোম", sub: "Overview", icon: HomeIcon },
@@ -13,6 +13,7 @@ const NAV = [
   { href: "/books", label: "খাতা", sub: "Books", icon: BookIcon },
   { href: "/parties", label: "বাকি", sub: "Dues", icon: PeopleIcon },
   { href: "/issues", label: "সমস্যা", sub: "Issues", icon: BugIcon },
+  { href: "/settings", label: "সেটিংস", sub: "Settings", icon: GearIcon },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {

@@ -1,9 +1,11 @@
 """HTTP API. Run: uvicorn hisab.api:app --reload"""
 import logging
+import os
 import time
 import traceback
 from contextlib import asynccontextmanager
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Iterator
 from uuid import uuid4
 
@@ -26,7 +28,7 @@ QUIET_PATHS = {"/api/health", "/api/events"}
 async def lifespan(_: FastAPI):
     with db.connect() as c:
         db.migrate(c)
-    event("app.started", **_ai_status())
+        event("app.started", **_ai_status(c))
     yield
     event("app.stopped")
 
@@ -80,10 +82,11 @@ def _storage_error(request: Request, e: storage.StorageError):
     return JSONResponse({"detail": str(e)}, status_code=400)
 
 
-def _ai_status() -> dict:
-    llm, stt = ai.llm(), ai.stt()
+def _ai_status(c) -> dict:
+    llm, stt = ai.llm(conn=c), ai.stt(conn=c)
     return {"llm": llm is not None, "llm_model": f"{llm.provider}:{llm.model}" if llm else None,
-            "stt": stt is not None, "stt_model": f"{stt.provider}:{stt.model}" if stt else None}
+            "stt": stt is not None, "stt_model": f"{stt.provider}:{stt.model}" if stt else None,
+            "cap_reached": ai.settings.load(c)["cap_reached"]}
 
 
 def conn() -> Iterator[psycopg.Connection]:
@@ -208,8 +211,8 @@ def _client_fields(fields: dict) -> dict:
 
 
 @app.get("/api/health")
-def health():
-    return {"ok": True, **_ai_status()}
+def health(c=Depends(conn)):
+    return {"ok": True, **_ai_status(c)}
 
 
 @app.post("/api/events", status_code=204)
@@ -511,6 +514,55 @@ def post_resolve_issue(issue_id: str, body: ResolveIn, c=Depends(conn)):
 
 
 # --- AI usage and cost ----------------------------------------------------------------------------
+
+class AiSettingsIn(BaseModel):
+    llm_provider: str | None = None
+    llm_model: str | None = None
+    stt_provider: str | None = None
+    stt_model: str | None = None
+    daily_cap_usd: Decimal | None = Field(None, ge=0)
+    monthly_cap_usd: Decimal | None = Field(None, ge=0)
+
+
+def _ai_settings_view(c) -> dict:
+    s = ai.settings.load(c)
+    llm, stt = ai.llm(conn=c), ai.stt(conn=c)
+    return {
+        "settings": {k: s.get(k) for k in ai.settings.FIELDS}, "updated_at": s.get("updated_at"),
+        "spend": s["spend"], "cap_reached": s["cap_reached"],
+        "active": {"llm": f"{llm.provider}:{llm.model}" if llm else None, "stt": f"{stt.provider}:{stt.model}" if stt else None},
+        "llm_providers": [{"name": k, **v, "available": ai.llm_available(k)} for k, v in ai.LLM_PROVIDERS.items()],
+        "stt_providers": [{"name": k, **v, "available": ai.stt_available(k)} for k, v in ai.STT_PROVIDERS.items()],
+        "prices": {"llm": {k: {"input_per_m": a, "output_per_m": b} for k, (a, b) in ai.LLM_PRICES.items()},
+                   "stt_per_hour": ai.STT_PRICES_PER_HOUR},
+        "llm_off_by_env": os.environ.get("HISAB_LLM", "on") == "off",
+    }
+
+
+@app.get("/api/settings/ai")
+def get_ai_settings(c=Depends(conn)):
+    return _ai_settings_view(c)
+
+
+@app.put("/api/settings/ai")
+def put_ai_settings(body: AiSettingsIn, c=Depends(conn), x_user_id: str | None = Header(None)):
+    """Fields sent replace the saved ones; send null to go back to the environment default or remove a cap."""
+    try:
+        ai.settings.save(c, body.model_dump(exclude_unset=True), user=x_user_id)
+    except ai.settings.SettingsError as e:
+        raise HTTPException(400, str(e)) from None
+    return _ai_settings_view(c)
+
+
+@app.get("/api/ai-usage/daily")
+def get_ai_usage_daily(c=Depends(conn), days: int = 30):
+    """Spend and calls per day (Dhaka time), for the Settings chart."""
+    return c.execute(
+        """SELECT (at AT TIME ZONE 'Asia/Dhaka')::date AS day, count(*) AS calls,
+                  count(*) FILTER (WHERE NOT ok) AS failed, coalesce(sum(cost_usd), 0) AS cost_usd
+             FROM llm_calls WHERE at > now() - make_interval(days => %s)
+            GROUP BY 1 ORDER BY 1""", (days,)).fetchall()
+
 
 @app.get("/api/ai-usage")
 def get_ai_usage(c=Depends(conn), days: int = 30):

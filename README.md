@@ -40,8 +40,16 @@ Without any key the app still works: the rule parser reads one transaction per t
 | `HISAB_SONIOX_MODEL` | Default `stt-async-v6`. |
 | `HISAB_LLM=off` | Turn the LLM off (rule parser only). |
 | `HISAB_STORAGE` | Folder for voice clips and photos. Default `storage/`. |
+| `HISAB_DEV_CLAUDE_CODE=1` | Testing only: allow the `claude-code` provider, which runs the Claude Code CLI on your own Claude subscription. Never enable for real users. |
+| `HISAB_CLAUDE_CODE_MODEL` | Model for `claude-code`. Default `claude-haiku-5-5`. |
 
-Every AI call is written to the `llm_calls` table with tokens, latency and an estimated cost. See them at `GET /api/ai-usage` or on the Issues page. Prices live in `backend/hisab/ai/base.py`; a model with no known price shows no cost rather than a guess.
+### Settings screen
+
+Settings (`/settings`) picks the brain (LLM) and the speech-to-text provider and model, sets daily and monthly spending caps in USD, and shows spend per day and per provider. Saved settings win over the environment variables; "Server default" goes back to them. When a cap is reached, AI calls stop until the next day or month (Dhaka time): typed notes fall back to the rule parser, voice to the browser transcript, and photos are refused with a logged issue. Caps count only calls with a known price, so Claude Code subscription calls are not counted.
+
+API: `GET /api/settings/ai`, `PUT /api/settings/ai`, `GET /api/ai-usage/daily?days=30`.
+
+Every AI call is written to the `llm_calls` table with tokens, latency and an estimated cost. See them at `GET /api/ai-usage` or on the Settings page. Prices live in `backend/hisab/ai/base.py`; a model with no known price shows no cost rather than a guess.
 
 The Gemini and Soniox adapters are tested against mocked HTTP only. Run them once with a real key before relying on them.
 
@@ -52,7 +60,10 @@ cd backend
 ../.venv/bin/python -m hisab.eval                    # rule parser only, free
 ../.venv/bin/python -m hisab.eval anthropic gemini   # needs keys; makes one paid call per case per provider
 ../.venv/bin/python -m hisab.eval anthropic --model claude-haiku-5-5 -v
+HISAB_DEV_CLAUDE_CODE=1 ../.venv/bin/python -m hisab.eval claude-code -v   # your subscription, no API key
 ```
+
+First live result (2026-11-20): `claude-code:claude-haiku-5-5` passed 18/18, about 3,800 input and 630 output tokens and 4.7 s per call. The same tokens through the API would cost about $0.0007 per call.
 
 `backend/evals/gold.jsonl` holds 18 notes with the journal entries they must produce (or "ask" when the right answer is a question). The command prints accuracy, tokens, latency and cost per call for each provider. The expected entries have not yet been reviewed by an accountant; each case carries a `reviewed_by_accountant` field.
 
@@ -124,4 +135,4 @@ Settings: `HISAB_LOG_LEVEL` (default `INFO`), `HISAB_LOG_FILE` (empty string tur
 - `backend/hisab/storage.py`: evidence files
 - `backend/hisab/reports.py`, `checks.py`, `adjust.py`: books, integrity checks, accountant adjustments
 - `backend/hisab/eval.py`, `backend/evals/gold.jsonl`: provider evaluation
-- `web/`: Next.js app (Home, Capture, Review, Books, Dues, Issues)
+- `web/`: Next.js app (Home, Capture, Review, Books, Dues, Issues, Settings)

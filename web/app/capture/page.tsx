@@ -115,6 +115,7 @@ export default function Capture() {
             <button className="btn btn-primary" disabled={!!busy || !text.trim()}>পাঠান</button>
           </form>
           {err && <div className="error" role="alert">{err}</div>}
+          {health?.cap_reached && <p className="small warn-text" style={{ padding: "6px 10px", borderRadius: 8 }}>AI খরচের {health.cap_reached === "daily" ? "দৈনিক" : "মাসিক"} সীমা পূর্ণ — সেটিংসে সীমা বাড়ান।</p>}
           {health && !health.llm && <p className="small muted">AI বন্ধ — নিয়ম-ভিত্তিক পার্সার একবারে একটি লেনদেন পড়ে।</p>}
 
           {items.length === 0 && (

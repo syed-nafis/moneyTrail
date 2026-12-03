@@ -1,21 +1,20 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { api, AiUsage, Issue } from "@/lib/api";
+import Link from "next/link";
+import { api, Issue } from "@/lib/api";
 import { useOrg } from "@/components/org";
 import { ReportProblem } from "@/components/report";
 import { track } from "@/lib/log";
 
-/** Developer view: problems reported by users or raised by the system, and what the AI calls cost. */
+/** Developer view: problems reported by users or raised by the system. */
 export default function Issues() {
   const { toast } = useOrg();
   const [rows, setRows] = useState<Issue[] | null>(null);
-  const [usage, setUsage] = useState<AiUsage[]>([]);
   const [all, setAll] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     api.issues(all ? "" : "open").then(setRows).catch((e) => toast(e.message));
-    api.aiUsage().then(setUsage).catch(() => {});
   }, [all, toast]);
   useEffect(() => { load(); }, [load]);
 
@@ -75,27 +74,7 @@ export default function Issues() {
         ))}
       </div>
 
-      <p className="group-title">AI usage, last 30 days</p>
-      <div className="group scroll-x">
-        {usage.length === 0 ? <div className="empty">No AI calls yet.</div> : (
-          <table className="table">
-            <thead><tr><th>Provider</th><th>Task</th><th className="r">Calls</th><th className="r">Failed</th>
-              <th className="r">Tokens in / out</th><th className="r">Avg ms</th><th className="r">Cost per call</th><th className="r">Total</th></tr></thead>
-            <tbody>
-              {usage.map((u) => (
-                <tr key={u.provider + u.model + u.task}>
-                  <td>{u.provider}:{u.model}</td><td>{u.task}</td>
-                  <td className="r num">{u.calls}</td><td className="r num">{u.failed}</td>
-                  <td className="r num">{u.input_tokens ?? "—"} / {u.output_tokens ?? "—"}</td>
-                  <td className="r num">{u.avg_ms ?? "—"}</td>
-                  <td className="r num">{u.cost_per_call != null ? `$${Number(u.cost_per_call).toFixed(5)}` : "price unknown"}</td>
-                  <td className="r num">{u.cost_usd != null ? `$${Number(u.cost_usd).toFixed(4)}` : "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
+      <p className="small muted" style={{ marginTop: 20 }}>AI calls and cost: <Link href="/settings">Settings</Link>.</p>
     </>
   );
 }

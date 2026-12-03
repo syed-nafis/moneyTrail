@@ -88,7 +88,9 @@ def evaluate(provider: str, cases: list[dict], model: str | None = None, verbose
             tokens_in += result.input_tokens or 0
             tokens_out += result.output_tokens or 0
             ms += result.ms
-            c = ai.cost_usd(result.provider, result.model, result.input_tokens, result.output_tokens)
+            # The Claude Code CLI runs on a subscription; price it as the same model on the API would cost.
+            priced_as = "anthropic" if result.provider == "claude-code" else result.provider
+            c = ai.cost_usd(priced_as, result.model, result.input_tokens, result.output_tokens)
             priced = priced and c is not None
             cost += c or 0
         ok, why = (False, f"call failed: {result.error}") if result is not None and not result.ok else grade(case["expect"], drafts)
@@ -100,6 +102,8 @@ def evaluate(provider: str, cases: list[dict], model: str | None = None, verbose
     print(f"{name}: {passed}/{len(cases)} correct ({passed * 100 // len(cases)}%)", end="")
     if calls:
         price = f"${cost / calls:.5f}/call, ${cost:.4f} total" if priced else "price unknown for this model"
+        if priced and client.provider == "claude-code":
+            price += " (API price of this model; paid by your subscription)"
         print(f" | {tokens_in // calls} in + {tokens_out // calls} out tokens/call | {ms // calls} ms/call | {price}", end="")
     print()
     if not verbose:

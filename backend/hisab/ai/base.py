@@ -99,34 +99,89 @@ def _has(*names: str) -> bool:
     return any(os.environ.get(n) for n in names)
 
 
-def llm(name: str | None = None) -> LLMClient | None:
-    """The configured LLM adapter, or None when no provider is set up or HISAB_LLM=off."""
+# Providers the settings screen offers, with suggested models (any model name may be typed).
+LLM_PROVIDERS: dict[str, dict] = {
+    "anthropic": {"label": "Anthropic API", "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]},
+    "gemini": {"label": "Google Gemini API", "models": ["gemini-2.5-flash", "gemini-2.5-flash-lite"]},
+    "claude-code": {"label": "Claude Code CLI (your subscription, testing only)",
+                    "models": ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"], "dev_only": True},
+}
+STT_PROVIDERS: dict[str, dict] = {
+    "soniox": {"label": "Soniox", "models": ["stt-async-v6"]},
+    "gemini": {"label": "Google Gemini API", "models": ["gemini-2.5-flash", "gemini-2.5-flash-lite"]},
+}
+
+
+def llm_available(name: str) -> bool:
+    if name == "anthropic":
+        return _has("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
+    if name == "gemini":
+        return _has("GEMINI_API_KEY")
+    if name == "claude-code":
+        from .claude_code import enabled
+        return enabled()
+    return False
+
+
+def stt_available(name: str) -> bool:
+    return _has("SONIOX_API_KEY") if name == "soniox" else _has("GEMINI_API_KEY") if name == "gemini" else False
+
+
+def _settings(conn) -> dict:
+    from . import settings
+    return settings.load(conn) if conn is not None else {}
+
+
+def llm(name: str | None = None, *, model: str | None = None, conn=None) -> LLMClient | None:
+    """The configured LLM adapter, or None (no provider set up, HISAB_LLM=off, or a spending cap reached).
+
+    With a connection, the settings saved on the Settings screen win over environment variables."""
     if os.environ.get("HISAB_LLM", "on") == "off":
+        return None
+    s = _settings(conn)
+    if name is None and s.get("llm_provider") == "off":
+        return None
+    if name is None and s.get("llm_provider"):
+        name, model = s["llm_provider"], model or s.get("llm_model")
+    if conn is not None and s.get("cap_reached"):
         return None
     name = name or os.environ.get("HISAB_LLM_PROVIDER")
     if not name:
-        name = "anthropic" if _has("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN") else \
-            "gemini" if _has("GEMINI_API_KEY") else None
-    if name == "anthropic" and _has("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        name = "anthropic" if llm_available("anthropic") else "gemini" if llm_available("gemini") else None
+    if not name or not llm_available(name):
+        return None
+    if name == "anthropic":
         from .anthropic_llm import AnthropicLLM
-        return AnthropicLLM()
-    if name == "gemini" and _has("GEMINI_API_KEY"):
+        return AnthropicLLM(model)
+    if name == "gemini":
         from .gemini import GeminiLLM
-        return GeminiLLM()
+        return GeminiLLM(model)
+    if name == "claude-code":
+        from .claude_code import ClaudeCodeLLM
+        return ClaudeCodeLLM(model)
     return None
 
 
-def stt(name: str | None = None) -> SpeechToText | None:
-    """The configured speech-to-text adapter, or None."""
+def stt(name: str | None = None, *, model: str | None = None, conn=None) -> SpeechToText | None:
+    """The configured speech-to-text adapter, or None ("browser" in settings means: use the browser's own)."""
+    s = _settings(conn)
+    if name is None and s.get("stt_provider") == "browser":
+        return None
+    if name is None and s.get("stt_provider"):
+        name, model = s["stt_provider"], model or s.get("stt_model")
+    if conn is not None and s.get("cap_reached"):
+        return None
     name = name or os.environ.get("HISAB_STT_PROVIDER")
     if not name:
-        name = "soniox" if _has("SONIOX_API_KEY") else "gemini" if _has("GEMINI_API_KEY") else None
-    if name == "soniox" and _has("SONIOX_API_KEY"):
+        name = "soniox" if stt_available("soniox") else "gemini" if stt_available("gemini") else None
+    if not name or not stt_available(name):
+        return None
+    if name == "soniox":
         from .soniox import SonioxSTT
-        return SonioxSTT()
-    if name == "gemini" and _has("GEMINI_API_KEY"):
+        return SonioxSTT(model)
+    if name == "gemini":
         from .gemini import GeminiSTT
-        return GeminiSTT()
+        return GeminiSTT(model)
     return None
 
 

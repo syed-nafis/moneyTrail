@@ -60,7 +60,22 @@ export type AiUsage = {
   provider: string; model: string; task: string; calls: number; failed: number; input_tokens: number | null;
   output_tokens: number | null; audio_seconds: Money | null; cost_usd: Money | null; cost_per_call: Money | null; avg_ms: Money | null;
 };
-export type Health = { ok: boolean; llm: boolean; llm_model: string | null; stt: boolean; stt_model: string | null };
+export type Health = { ok: boolean; llm: boolean; llm_model: string | null; stt: boolean; stt_model: string | null; cap_reached: "daily" | "monthly" | null };
+export type Provider = { name: string; label: string; models: string[]; available: boolean; dev_only?: boolean };
+export type AiSettingsValues = {
+  llm_provider: string | null; llm_model: string | null; stt_provider: string | null; stt_model: string | null;
+  daily_cap_usd: Money | null; monthly_cap_usd: Money | null;
+};
+export type AiSettings = {
+  settings: AiSettingsValues; updated_at: string | null;
+  spend: { today_usd: Money; month_usd: Money; month_calls: number; month_unpriced_calls: number };
+  cap_reached: "daily" | "monthly" | null;
+  active: { llm: string | null; stt: string | null };
+  llm_providers: Provider[]; stt_providers: Provider[];
+  prices: { llm: Record<string, { input_per_m: string; output_per_m: string }>; stt_per_hour: Record<string, string> };
+  llm_off_by_env: boolean;
+};
+export type DailyUsage = { day: string; calls: number; failed: number; cost_usd: Money };
 export type Org = { id: string; name: string };
 export type JournalLine = {
   account_code: string; account_name: string; account_name_bn: string | null;
@@ -145,7 +160,11 @@ export const api = {
   issues: (status: "open" | "" = "open") => call<Issue[]>(`/issues?status=${status}`),
   resolveIssue: (id: string, resolution: string) =>
     call<Issue>(`/issues/${id}/resolve`, { method: "POST", body: JSON.stringify({ resolution }) }),
-  aiUsage: () => call<AiUsage[]>("/ai-usage"),
+  aiUsage: (days = 30) => call<AiUsage[]>(`/ai-usage?days=${days}`),
+  aiUsageDaily: (days = 30) => call<DailyUsage[]>(`/ai-usage/daily?days=${days}`),
+  aiSettings: () => call<AiSettings>("/settings/ai"),
+  saveAiSettings: (changes: Partial<AiSettingsValues>) =>
+    call<AiSettings>("/settings/ai", { method: "PUT", body: JSON.stringify(changes) }),
   drafts: (o: string, status = "needs_clarification,ready_for_review") =>
     call<Draft[]>(`/orgs/${o}/drafts?status=${status}`),
   answer: (o: string, id: string, field: string, value: string) =>

@@ -24,6 +24,9 @@ export const PeopleIcon = () => (
 export const CameraIcon = () => (
   <svg viewBox="0 0 24 24" {...s}><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.2-2h5.4l1.2 2h1.6A2.5 2.5 0 0 1 20 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5z" /><circle cx="12" cy="13" r="3.5" /></svg>
 );
+export const GearIcon = () => (
+  <svg viewBox="0 0 24 24" {...s}><circle cx="12" cy="12" r="3" /><path d="M12 2.5v3M12 18.5v3M4.2 6.5l2.6 1.5M17.2 16l2.6 1.5M4.2 17.5l2.6-1.5M17.2 8l2.6-1.5" /></svg>
+);
 export const BugIcon = () => (
   <svg viewBox="0 0 24 24" {...s}><path d="M12 3 2.5 20h19z" /><path d="M12 10v4.5" /><path d="M12 17.2v.3" /></svg>
 );

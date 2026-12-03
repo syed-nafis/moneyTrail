@@ -177,7 +177,7 @@ def _parse(conn, org_id, source: dict, text: str | None, images: list, today: da
     if rule:
         event("parse.rules", org_id=org_id, transaction_type=rule.transaction_type, amount=rule.amount,
               payment_method=rule.payment_method, confidence=rule.confidence)
-    client = ai.llm() if use_llm is not False else None
+    client = ai.llm(conn=conn) if use_llm is not False else None
     if client is not None:
         task = "vision" if images else "extract"
         result, drafts, raw = extract.run(client, text, images, today, parties)
@@ -281,7 +281,7 @@ def capture(conn: psycopg.Connection, org_id, text: str, source: str = "text", u
 def transcribe(conn, org_id, source: dict, audio: bytes, browser_transcript: str | None = None) -> str | None:
     """Speech-to-text for a stored clip. Falls back to the browser's transcript; logs an issue on failure."""
     text, by = None, None
-    engine = ai.stt()
+    engine = ai.stt(conn=conn)
     if engine is not None:
         result = engine.transcribe(audio, source["mime"])
         ai.record(conn, org_id, source["id"], "stt", result)
@@ -307,7 +307,7 @@ def capture_voice(conn, org_id, audio: bytes, mime: str, *, browser_transcript: 
     source = new_source(conn, org_id, "voice", file=file, user_id=user_id)
     text = transcribe(conn, org_id, source, audio, browser_transcript)
     if not text:
-        if ai.stt() is None:    # a failed provider call is already logged by transcribe()
+        if ai.stt(conn=conn) is None:    # a failed provider call is already logged by transcribe()
             issues.record(conn, org_id, "system_error", "stt", "voice clip captured but no speech-to-text provider is "
                           "configured and the browser sent no transcript", source_id=source["id"])
         raise CaptureError("কথা বোঝা যায়নি — আবার বলুন বা লিখে দিন (ভয়েস ক্লিপ সংরক্ষিত আছে)")
@@ -321,10 +321,11 @@ def capture_image(conn, org_id, image: bytes, mime: str, *, note: str | None = N
     note = (note or "").strip() or None
     file = storage.save(org_id, image, mime)
     source = new_source(conn, org_id, "image", file=file, text=note, user_id=user_id)
-    if ai.llm() is None:
-        issues.record(conn, org_id, "system_error", "vision", "receipt photo captured but no AI provider is configured",
-                      source_id=source["id"])
-        raise CaptureError("ছবি পড়তে AI দরকার — AI চালু নেই (ছবিটি সংরক্ষিত আছে)")
+    if ai.llm(conn=conn) is None:
+        cap = ai.settings.load(conn)["cap_reached"]
+        why = f"{cap} AI spending cap reached" if cap else "no AI provider is configured"
+        issues.record(conn, org_id, "system_error", "vision", f"receipt photo captured but {why}", source_id=source["id"])
+        raise CaptureError(f"ছবি পড়তে AI দরকার — {'খরচের সীমা পূর্ণ' if cap else 'AI চালু নেই'} (ছবিটি সংরক্ষিত আছে)")
     drafts = process_source(conn, org_id, source, None, [ai.Image(image, file["mime"])], user_id=user_id, today=today)
     if note:
         for d in drafts:
