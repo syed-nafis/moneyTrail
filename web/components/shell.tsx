@@ -1,8 +1,10 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
+import { track } from "@/lib/log";
 import { useOrg } from "./org";
-import { BookIcon, HomeIcon, MicIcon, PeopleIcon, ReviewIcon } from "./icons";
+import { BookIcon, BugIcon, GearIcon, HomeIcon, MicIcon, PeopleIcon, ReviewIcon } from "./icons";
 
 const NAV = [
   { href: "/", label: "হোম", sub: "Overview", icon: HomeIcon },
@@ -10,11 +12,14 @@ const NAV = [
   { href: "/review", label: "যাচাই", sub: "Review", icon: ReviewIcon, badge: true },
   { href: "/books", label: "খাতা", sub: "Books", icon: BookIcon },
   { href: "/parties", label: "বাকি", sub: "Dues", icon: PeopleIcon },
+  { href: "/issues", label: "সমস্যা", sub: "Issues", icon: BugIcon },
+  { href: "/settings", label: "সেটিংস", sub: "Settings", icon: GearIcon },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { org, orgs, setOrg, pending, error } = useOrg();
+  useEffect(() => { track("page.view", { path }); }, [path]);
   const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
   return (

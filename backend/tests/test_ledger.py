@@ -50,7 +50,7 @@ def test_rejects_group_and_foreign_accounts(conn, org):
 
 def test_rejects_date_outside_period(conn, org):
     with pytest.raises(LedgerError, match="no fiscal period"):
-        ledger.post(conn, oid(org), Entry(date(2030, 1, 1), "sale", sale().lines))
+        ledger.post(conn, oid(org), Entry(date(2020, 1, 1), "sale", sale().lines))
 
 
 def test_rejects_closed_period(conn, org):

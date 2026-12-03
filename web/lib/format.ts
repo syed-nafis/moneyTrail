@@ -22,7 +22,16 @@ export const bnDigits = (s: string) => s.replace(/\d/g, (d) => BN[Number(d)]);
 export const TYPE_LABEL: Record<string, string> = {
   sale: "বিক্রি", purchase: "মাল ক্রয়", expense: "খরচ", receipt: "বাকি আদায়", payment: "দেনা পরিশোধ",
   capital: "মূলধন", drawing: "উত্তোলন", other_income: "অন্যান্য আয়", transfer: "স্থানান্তর",
-  reversal: "রিভার্সাল", unknown: "অজানা",
+  sales_return: "বিক্রয় ফেরত", purchase_return: "ক্রয় ফেরত", loan_received: "ঋণ গ্রহণ", loan_repayment: "ঋণ পরিশোধ",
+  asset_purchase: "সম্পদ ক্রয়", vat_payment: "ভ্যাট জমা",
+  manual: "জার্নাল ভাউচার", opening: "প্রারম্ভিক জের", stock_count: "মজুদ গণনা", depreciation: "অবচয়", closing: "বছর শেষের সমাপনী",
+  closing_reversal: "সমাপনী বাতিল", reversal: "রিভার্সাল", unknown: "অজানা",
+};
+
+export const EXTRA_LABEL: Record<string, string> = { discount: "ছাড়", vat: "ভ্যাট", interest: "সুদ", fee: "চার্জ" };
+// Which secondary amounts each transaction type can carry (fee: any type paid from a money account).
+export const EXTRAS_FOR: Record<string, string[]> = {
+  receipt: ["discount", "fee"], payment: ["discount", "fee"], sale: ["vat", "fee"], loan_repayment: ["interest", "fee"],
 };
 
 export const METHOD_LABEL: Record<string, string> = {
@@ -31,14 +40,18 @@ export const METHOD_LABEL: Record<string, string> = {
 
 export const ROLE_LABEL: Record<string, string> = {
   cash: "Cash in Hand", bank: "Bank", bkash: "bKash", nagad: "Nagad", rocket: "Rocket", ar: "Accounts Receivable",
-  ap: "Accounts Payable", sales: "Sales", purchases: "Purchases (COGS)", capital: "Owner's Capital",
+  ap: "Accounts Payable", sales: "Sales", purchases: "Purchases", capital: "Owner's Capital",
+  sales_returns: "Sales Returns", purchase_returns: "Purchase Returns", stock_adjustment: "Stock Adjustment",
+  discount_allowed: "Discount Allowed", discount_received: "Discount Received", fixed_assets: "Furniture & Equipment",
+  accum_depreciation: "Accumulated Depreciation", depreciation: "Depreciation", loan: "Loan Payable",
+  vat_payable: "VAT Payable", retained: "Retained Earnings", "expense:interest": "Interest Expense",
   drawings: "Owner's Drawings", other_income: "Other Income", inventory: "Inventory",
   "expense:salary": "Salary & Wages", "expense:rent": "Rent", "expense:utilities": "Utilities",
   "expense:transport": "Transport", "expense:marketing": "Marketing", "expense:telecom": "Mobile & Internet",
   "expense:repairs": "Repairs", "expense:charges": "Bank & MFS Charges", "expense:misc": "Miscellaneous",
 };
 
-export const INCOMING = new Set(["sale", "receipt", "capital", "other_income"]);
+export const INCOMING = new Set(["sale", "receipt", "capital", "other_income", "loan_received", "purchase_return"]);
 
 export function dateLabel(iso: string): string {
   const d = new Date(iso + (iso.length === 10 ? "T00:00:00" : ""));

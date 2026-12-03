@@ -12,6 +12,11 @@ export default function Parties() {
   const owed = rows.filter((r) => Number(r.receivable) > 0).sort((a, b) => b.receivable - a.receivable);
   const owe = rows.filter((r) => Number(r.payable) > 0).sort((a, b) => b.payable - a.payable);
   const settled = rows.filter((r) => !Number(r.receivable) && !Number(r.payable));
+  // Paid ahead: a customer with a negative receivable, or a supplier with a negative payable.
+  const advances = rows.flatMap((r) => [
+    ...(Number(r.receivable) < 0 ? [{ ...r, key: r.id + "c", advance: -r.receivable, who: "কাস্টমার অগ্রিম দিয়েছেন" }] : []),
+    ...(Number(r.payable) < 0 ? [{ ...r, key: r.id + "s", advance: -r.payable, who: "সাপ্লায়ারকে অগ্রিম দেওয়া" }] : []),
+  ]);
 
   const List = ({ items, field, cls, empty }: { items: any[]; field: string; cls: string; empty: string }) => (
     <div className="group">
@@ -38,6 +43,19 @@ export default function Parties() {
       <List items={owed} field="receivable" cls="in" empty="কারো কাছে বাকি নেই।" />
       <p className="group-title">সাপ্লায়ারকে দেনা</p>
       <List items={owe} field="payable" cls="out" empty="কোনো দেনা নেই।" />
+      {advances.length > 0 && (
+        <>
+          <p className="group-title">অগ্রিম</p>
+          <div className="group">
+            {advances.map((r) => (
+              <div className="row" key={r.key}>
+                <span className="grow">{r.name}<div className="small muted">{r.who}</div></span>
+                <span className="num" style={{ fontWeight: 600 }}>{taka(r.advance)}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       {settled.length > 0 && (
         <>
           <p className="group-title">হিসাব মেটানো</p>

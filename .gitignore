@@ -6,3 +6,6 @@ web/node_modules/
 web/.next/
 web/tsconfig.tsbuildinfo
 .playwright-mcp/
+logs/
+storage/
+*.egg-info/

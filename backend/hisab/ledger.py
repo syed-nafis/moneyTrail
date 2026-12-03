@@ -1,16 +1,28 @@
 """Deterministic double-entry engine. The only writer of journal tables."""
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import UUID
 
+import logging
+
 import psycopg
 
+from . import clock
+from .log import event
+
 CENT = Decimal("0.01")
+# Entries may be dated ahead (post-dated cheques), but not absurdly: a mistyped year must not open decades of periods.
+MAX_DAYS_AHEAD = 366
 
 
 class LedgerError(ValueError):
     pass
+
+
+class NeedsAction(LedgerError):
+    """The request is fine but a person must do something first (answer a question, confirm a flag).
+    Not a fault, so it is not logged as an issue."""
 
 
 @dataclass
@@ -78,11 +90,29 @@ def validate(entry: Entry) -> None:
         raise LedgerError(f"entry does not balance: debit {dr} vs credit {cr}")
 
 
+def ensure_period(conn, org_id, d: date) -> dict | None:
+    """The fiscal period covering `d`. Years after the last one are opened automatically;
+    dates before the first year of the books are refused (use opening balances instead)."""
+    sql = "SELECT * FROM fiscal_periods WHERE organization_id = %s AND %s BETWEEN starts_on AND ends_on"
+    p = conn.execute(sql, (org_id, d)).fetchone()
+    if p is not None:
+        return p
+    last = conn.execute("SELECT max(ends_on) AS e FROM fiscal_periods WHERE organization_id = %s", (org_id,)).fetchone()["e"]
+    if last is None or d < last:
+        return None
+    if d > max(clock.today(), last) + timedelta(days=MAX_DAYS_AHEAD):
+        raise LedgerError(f"{d} is too far in the future")
+    while last < d:
+        start = last + timedelta(days=1)
+        last = date(start.year + 1, start.month, 1) - timedelta(days=1)
+        conn.execute("INSERT INTO fiscal_periods (organization_id, starts_on, ends_on) VALUES (%s, %s, %s)",
+                     (org_id, start, last))
+        event("period.opened", org_id=org_id, starts_on=start, ends_on=last, reason="first entry in a new fiscal year")
+    return conn.execute(sql, (org_id, d)).fetchone()
+
+
 def _check_period(conn, org_id, d: date) -> None:
-    p = conn.execute(
-        "SELECT is_closed FROM fiscal_periods WHERE organization_id = %s AND %s BETWEEN starts_on AND ends_on",
-        (org_id, d),
-    ).fetchone()
+    p = ensure_period(conn, org_id, d)
     if p is None:
         raise LedgerError(f"no fiscal period covers {d}")
     if p["is_closed"]:
@@ -102,6 +132,19 @@ def _check_parties(conn, org_id, lines: list[Line]) -> None:
 
 def post(conn: psycopg.Connection, org_id, entry: Entry, posted_by=None) -> dict:
     """Validate and post an entry atomically. Returns the journal entry row with lines."""
+    try:
+        je = _post(conn, org_id, entry, posted_by)
+    except LedgerError as e:
+        event("ledger.post_rejected", logging.WARNING, org_id=org_id, transaction_type=entry.transaction_type,
+              entry_date=entry.entry_date, reason=str(e), draft_id=entry.source_draft_id)
+        raise
+    event("ledger.posted", org_id=org_id, entry_id=je["id"], number=je["number"], entry_date=je["entry_date"],
+          transaction_type=je["transaction_type"], total=sum(l["debit"] for l in je["lines"]),
+          lines=len(je["lines"]), draft_id=je["source_draft_id"], reverses_id=je["reverses_id"], posted_by=posted_by)
+    return je
+
+
+def _post(conn: psycopg.Connection, org_id, entry: Entry, posted_by=None) -> dict:
     validate(entry)
     with conn.transaction():
         accounts = resolve_accounts(conn, org_id, entry.lines)
@@ -128,20 +171,31 @@ def post(conn: psycopg.Connection, org_id, entry: Entry, posted_by=None) -> dict
     return get_entry(conn, org_id, je["id"])
 
 
-def reverse(conn: psycopg.Connection, org_id, entry_id, on: date, user_id=None, memo: str | None = None) -> dict:
+def reverse(conn: psycopg.Connection, org_id, entry_id, on: date, user_id=None, memo: str | None = None,
+            transaction_type: str = "reversal") -> dict:
     """Post a mirror entry that cancels `entry_id`. The original stays untouched."""
     orig = get_entry(conn, org_id, entry_id)
     if orig is None:
         raise LedgerError("entry not found")
+    if orig["transaction_type"] == "closing" and transaction_type != "closing_reversal":
+        raise LedgerError("a year-end closing entry is undone by reopening the year")
     if orig["reverses_id"]:
         raise LedgerError("a reversal cannot itself be reversed; post a new entry instead")
     taken = conn.execute("SELECT 1 FROM journal_entries WHERE reverses_id = %s", (entry_id,)).fetchone()
     if taken:
         raise LedgerError("entry is already reversed")
+    if on < orig["entry_date"]:
+        raise LedgerError(f"a reversal cannot be dated before the entry it reverses ({orig['entry_date']})")
     lines = [Line(account_id=l["account_id"], party_id=l["party_id"], debit=l["credit"], credit=l["debit"], memo=l["memo"])
              for l in orig["lines"]]
-    return post(conn, org_id, Entry(on, "reversal", lines, memo or f"Reversal of #{orig['number']}",
-                                    reverses_id=entry_id), posted_by=user_id)
+    try:
+        rev = post(conn, org_id, Entry(on, transaction_type, lines, memo or f"Reversal of #{orig['number']}",
+                                       reverses_id=entry_id), posted_by=user_id)
+    except psycopg.errors.UniqueViolation:      # two people reversed the same entry at once
+        raise LedgerError("entry is already reversed") from None
+    event("ledger.reversed", org_id=org_id, entry_id=entry_id, number=orig["number"], reversal_id=rev["id"],
+          reversal_number=rev["number"], on=on, user_id=user_id)
+    return rev
 
 
 def get_entry(conn: psycopg.Connection, org_id, entry_id) -> dict | None:
